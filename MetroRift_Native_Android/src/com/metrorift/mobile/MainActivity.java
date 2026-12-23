@@ -192,7 +192,6 @@ public class MainActivity extends Activity {
             for (int t = 0; t < 6; t++) {
                 float[] p = c[tri[t]];
                 float shade = shades[face];
-                if (buildingFaceLighting && p[1] < 3.6f) shade *= 0.88f;
                 out.add(p[0]); out.add(p[1]); out.add(p[2]);
                 out.add(r * shade); out.add(g * shade); out.add(b * shade);
                 out.add(alpha); out.add((float) material);
@@ -776,12 +775,12 @@ public class MainActivity extends Activity {
         final String VERT =
             "attribute vec3 aPos; attribute vec4 aColor; attribute float aMaterial;\n" +
             "uniform mat4 uMVP; uniform mat4 uView;\n" +
-            "varying vec4 vColor; varying float vDepth; varying float vMaterial;\n" +
+            "varying vec4 vColor; varying float vDepth; varying float vMaterial; varying float vWorldY;\n" +
             "void main(){ gl_Position = uMVP * vec4(aPos,1.0);\n" +
-            " vColor = aColor; vMaterial = aMaterial; vDepth = -(uView * vec4(aPos,1.0)).z; }";
+            " vColor = aColor; vMaterial = aMaterial; vWorldY = aPos.y; vDepth = -(uView * vec4(aPos,1.0)).z; }";
         final String FRAG =
             "precision mediump float;\n" +
-            "varying vec4 vColor; varying float vDepth; varying float vMaterial;\n" +
+            "varying vec4 vColor; varying float vDepth; varying float vMaterial; varying float vWorldY;\n" +
             "uniform vec3 uFogColor; uniform float uLight; uniform float uFogNear; uniform float uFogFar;\n" +
             "uniform float uNightFactor; uniform vec3 uBuilding0; uniform vec3 uBuilding1;\n" +
             "uniform vec3 uBuilding2; uniform vec3 uBuilding3; uniform vec3 uAsphalt;\n" +
@@ -791,6 +790,7 @@ public class MainActivity extends Activity {
             " else if(vMaterial > 1.5 && vMaterial < 2.5) base = uBuilding1 * vColor.rgb;\n" +
             " else if(vMaterial > 2.5 && vMaterial < 3.5) base = uBuilding2 * vColor.rgb;\n" +
             " else if(vMaterial > 3.5 && vMaterial < 4.5) base = uBuilding3 * vColor.rgb;\n" +
+            " if(vMaterial > 0.5 && vMaterial < 4.5 && vWorldY < 3.6) base *= 0.88;\n" +
             " else if(vMaterial > 4.5 && vMaterial < 5.5) base = uAsphalt * vColor.rgb;\n" +
             " else if(vMaterial > 5.5 && vMaterial < 6.5) base = uSidewalk * vColor.rgb;\n" +
             " else if(vMaterial > 6.5 && vMaterial < 7.5) base = uGround * vColor.rgb;\n" +
