@@ -358,6 +358,7 @@ public class MetroRiftBootstrap : MonoBehaviour
                 else if (t.phase == TouchPhase.Moved)
                 {
                     lookX += t.deltaPosition.x * .16f;
+                    // Touch coordinates use a bottom-left origin: upward finger motion is +Y.
                     lookY += t.deltaPosition.y * .16f;
                 }
             }
@@ -374,12 +375,13 @@ public class MetroRiftBootstrap : MonoBehaviour
         GUI.Box(joy,"MOVE");
         if (!paused && Input.touchCount == 0)
         {
-            if (Event.current.type == EventType.MouseDown)
+            if (Event.current.type == EventType.MouseDown && Event.current.button == 0)
                 lookDragging = Event.current.mousePosition.x > Screen.width * .48f;
-            if (Event.current.type == EventType.MouseUp) lookDragging = false;
-            if (lookDragging && Event.current.type == EventType.MouseDrag)
+            if (Event.current.type == EventType.MouseUp && Event.current.button == 0) lookDragging = false;
+            if (lookDragging && Event.current.type == EventType.MouseDrag && Event.current.button == 0)
             {
                 lookX += Event.current.delta.x * .16f;
+                // IMGUI coordinates use a top-left origin, so negate delta.y to match touch lookY.
                 lookY -= Event.current.delta.y * .16f;
             }
             if (Event.current.type==EventType.MouseDown || Event.current.type==EventType.MouseDrag)
