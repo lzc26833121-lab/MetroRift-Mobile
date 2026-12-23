@@ -141,7 +141,7 @@ public class MainActivity extends Activity {
     }
 
     void addBoxMaterial(FloatList out, float cx, float cy, float cz,
-                        float sx, float sy, float sz, float yawDeg, int rgb, float alpha, int material) {
+                        float sx, float sy, float sz, float yawDeg, int rgb, float alpha, float material) {
         addBoxShadeMaterial(out, cx, cy, cz, sx, sy, sz, yawDeg, rgb, alpha, material, false);
     }
 
@@ -157,7 +157,7 @@ public class MainActivity extends Activity {
 
     void addBoxShadeMaterial(FloatList out, float cx, float cy, float cz,
                              float sx, float sy, float sz, float yawDeg, int rgb, float alpha,
-                             int material, boolean buildingFaceLighting) {
+                             float material, boolean buildingFaceLighting) {
         float r = ((rgb >> 16) & 255) / 255f, g = ((rgb >> 8) & 255) / 255f, b = (rgb & 255) / 255f;
         float hx = sx / 2f, hy = sy / 2f, hz = sz / 2f;
         float yaw = deg2rad(yawDeg);
@@ -199,74 +199,97 @@ public class MainActivity extends Activity {
         }
     }
 
-    static float hash01(int a, int b, int c, int d) {
-        int h = 0x51ED270B ^ (a * 0x45d9f3b) ^ (b * 0x119de1f3)
-                ^ (c * 0x3449f5) ^ (d * 0x27d4eb2d);
-        h ^= h >>> 16; h *= 0x7feb352d; h ^= h >>> 15;
-        h *= 0x846ca68b; h ^= h >>> 16;
-        return (h & 0x00FFFFFF) / 16777216f;
+    static int winHash(int buildingId, int faceId, int floor, int col) {
+        int h = buildingId * 374761393 + faceId * 668265263
+                + floor * 2147483647 + col * 1274126177;
+        h = (h ^ (h >>> 13)) * 1274126177;
+        return (h ^ (h >>> 16)) & 0x7fffffff;
     }
 
     void addBuildingWindows(FloatList out, float x, float z, float width, float height, int buildingId) {
-        int rows = Math.max(1, (int) Math.floor(height / 3.2f));
-        int columns = Math.max(1, (int) Math.floor(width / 3.0f));
-        float probability = height >= 22f ? 0.36f : 0.28f;
+        // Reserve 3.6m at the base and 1.4m at the roof.
+        int rows = Math.max(0, (int) Math.floor((height - 5.0f) / 3.2f) + 1);
+        int columns = Math.max(1, (int) Math.floor((width - 1.2f) / 3.0f) + 1);
+        int threshold = height >= 22f ? 36 : 28;
         for (int side = 0; side < 4; side++) {
             for (int row = 0; row < rows; row++) {
-                float wy = 1.525f + row * 3.2f;
-                if (wy + 0.875f > height - 0.15f) continue;
+                float wy = 4.475f + row * 3.2f;
                 for (int col = 0; col < columns; col++) {
-                    if (hash01(buildingId, row, col, side) >= probability) continue;
-                    float tint = hash01(buildingId, row, col, side + 31);
-                    int light = tint < 0.50f ? 0xFFFFC477
-                            : (tint < 0.80f ? 0xFFFFE2A0 : 0xFFBFE8E8);
+                    if (winHash(buildingId, side, row, col / 2) % 10 >= 7) continue;
+                    boolean lit = winHash(buildingId, side, row, col) % 100 < threshold;
+                    int tint = winHash(buildingId, side, row, col + 97) % 10;
+                    int nightColor = tint < 5 ? 0xFFFFCE68
+                            : (tint < 8 ? 0xFFFCE092 : 0xFF80D4F8);
+                    if (!lit) nightColor = (winHash(buildingId, side, row, col + 197) & 1) == 0
+                            ? 0xFF161E34 : 0xFF101628;
                     float offset = (col - (columns - 1) * 0.5f) * 3.0f;
                     float wx = x, wz = z, yaw = 0f;
                     if (side == 0) { wx += offset; wz += width * 0.5f + 0.04f; }
                     else if (side == 1) { wx += offset; wz -= width * 0.5f + 0.04f; }
                     else if (side == 2) { wx += width * 0.5f + 0.04f; wz += offset; yaw = 90f; }
                     else { wx -= width * 0.5f + 0.04f; wz += offset; yaw = 90f; }
-                    addBoxMaterial(out, wx, wy, wz, 1.40f, 1.75f, 0.04f, yaw,
-                            light, 1f, 8);
+                    float material = (lit ? 8f : 9f) + side * 0.1f + (row & 1) * 0.01f;
+                    addBoxMaterial(out, wx, wy, wz, 1.40f, 1.75f, 0.04f, yaw, nightColor, 1f, material);
                 }
             }
         }
     }
 
-    void addGlowVertex(FloatList out, float x, float y, float z, float alpha) {
+    void addGlowVertex(FloatList out, float x, float y, float z,
+                       float r, float g, float b, float alpha) {
         out.add(x); out.add(y); out.add(z);
-        out.add(1f); out.add(0.72f); out.add(0.40f);
-        out.add(alpha); out.add(9f);
+        out.add(r); out.add(g); out.add(b);
+        out.add(alpha); out.add(10f);
     }
 
-    void addGlowTriangle(FloatList out, float ax, float ay, float az,
-                         float bx, float by, float bz, float cx, float cy, float cz, float alpha) {
-        addGlowVertex(out, ax, ay, az, alpha);
-        addGlowVertex(out, bx, by, bz, alpha);
-        addGlowVertex(out, cx, cy, cz, alpha);
+    void addGlowTriangle(FloatList out,
+                         float ax, float ay, float az, float aa,
+                         float bx, float by, float bz, float ba,
+                         float cx, float cy, float cz, float ca,
+                         float r, float g, float b) {
+        addGlowVertex(out, ax, ay, az, r, g, b, aa);
+        addGlowVertex(out, bx, by, bz, r, g, b, ba);
+        addGlowVertex(out, cx, cy, cz, r, g, b, ca);
+    }
+
+    void addGlowTrapezoid(FloatList out, float x, float z, boolean alongX, float factor) {
+        float topHalf = 0.225f, bottomHalf = 1.6f;
+        float yTop = 5.55f, yBottom = 2.60f;
+        float topAlpha = 0.32f * factor;
+        float tx1 = alongX ? x - topHalf : x, tz1 = alongX ? z : z - topHalf;
+        float tx2 = alongX ? x + topHalf : x, tz2 = alongX ? z : z + topHalf;
+        float bx1 = alongX ? x - bottomHalf : x, bz1 = alongX ? z : z - bottomHalf;
+        float bx2 = alongX ? x + bottomHalf : x, bz2 = alongX ? z : z + bottomHalf;
+        addGlowTriangle(out, tx1,yTop,tz1,topAlpha, bx1,yBottom,bz1,0f,
+                bx2,yBottom,bz2,0f, 1f,0.878f,0.588f);
+        addGlowTriangle(out, tx1,yTop,tz1,topAlpha, bx2,yBottom,bz2,0f,
+                tx2,yTop,tz2,topAlpha, 1f,0.878f,0.588f);
     }
 
     FloatList buildLampGlow(float factor) {
         FloatList glow = new FloatList();
         if (factor <= 0.005f) return glow;
-        float alpha = 0.10f * clamp(factor, 0f, 1f);
         for (int z = -90; z <= 90; z += 30) {
-            addLampGlow(glow, -11f, z, alpha);
-            addLampGlow(glow, 11f, z + 15f, alpha);
+            addLampGlow(glow, -11f, z, factor);
+            addLampGlow(glow, 11f, z + 15f, factor);
         }
         return glow;
     }
 
-    void addLampGlow(FloatList out, float x, float z, float alpha) {
-        float yTop = 6.25f, radius = 2.6f;
-        // Two crossed additive light cones.
-        addGlowTriangle(out, x, yTop, z, x - radius, 0.14f, z, x + radius, 0.14f, z, alpha);
-        addGlowTriangle(out, x, yTop, z, x, 0.14f, z - radius, x, 0.14f, z + radius, alpha);
-        // Ground diamond / pool, slightly above the pavement to avoid z-fighting.
-        addGlowTriangle(out, x, 0.145f, z, x - radius, 0.145f, z, x, 0.145f, z - radius, alpha * 0.65f);
-        addGlowTriangle(out, x, 0.145f, z, x, 0.145f, z + radius, x + radius, 0.145f, z, alpha * 0.65f);
-        addGlowTriangle(out, x, 0.145f, z, x, 0.145f, z - radius, x + radius, 0.145f, z, alpha * 0.65f);
-        addGlowTriangle(out, x, 0.145f, z, x - radius, 0.145f, z, x, 0.145f, z + radius, alpha * 0.65f);
+    void addLampGlow(FloatList out, float x, float z, float factor) {
+        addGlowTrapezoid(out, x, z, true, factor);
+        addGlowTrapezoid(out, x, z, false, factor);
+        float radius = 4.2f, centerAlpha = 0.22f * factor;
+        for (int i = 0; i < 8; i++) {
+            double a0 = Math.PI * 2.0 * i / 8.0;
+            double a1 = Math.PI * 2.0 * (i + 1) / 8.0;
+            float x0 = x + (float) Math.cos(a0) * radius;
+            float z0 = z + (float) Math.sin(a0) * radius;
+            float x1 = x + (float) Math.cos(a1) * radius;
+            float z1 = z + (float) Math.sin(a1) * radius;
+            addGlowTriangle(out, x,0.03f,z,centerAlpha, x0,0.03f,z0,0f,
+                    x1,0.03f,z1,0f, 1f,0.831f,0.518f);
+        }
     }
 
     void buildWorld() {
@@ -299,7 +322,7 @@ public class MainActivity extends Activity {
                 int paletteId = Math.min(4, 1 + (int) (t * 4f));
                 addBuildingBox(v, px, h * 0.5f, pz, w, h, w, 0, paletteId);
                 addBuildingWindows(v, px, pz, w, h, buildingIndex++);
-                addBox(v, px, h + 0.25f, pz, w * 0.55f, 0.5f, w * 0.55f, 0, 0x4A4F55); // roof block
+                addBoxMaterial(v, px, h + 0.25f, pz, w * 0.55f, 0.5f, w * 0.55f, 0, 0xFFFFFF, 1f, 11f); // roof palette
                 // Existing city heights top out at 25m; use 22m (not the unavailable 28m threshold) for roof antennas.
                 if (h >= 22f) {
                     addBox(v, px, h + 1.15f, pz, 0.12f, 2.3f, 0.12f, 0, 0x303B48);
@@ -650,19 +673,27 @@ public class MainActivity extends Activity {
 
     float[] paletteWeights() {
         float p = dayPhase;
-        float day = 1f, dusk = 0f, night = 0f;
-        if (p >= 0.25f && p < 0.416667f) {
-            float t = smoothstep(0.25f, 0.416667f, p); day = 1f - t; dusk = t;
-        } else if (p >= 0.416667f && p < 0.583333f) {
-            day = 0f; dusk = 1f;
-        } else if (p >= 0.583333f && p < 0.75f) {
-            float t = smoothstep(0.583333f, 0.75f, p); dusk = 1f - t; night = t;
-        } else if (p >= 0.75f && p < 0.916667f) {
-            day = 0f; night = 1f;
-        } else if (p >= 0.916667f) {
-            float t = smoothstep(0.916667f, 1f, p); night = 1f - t; day = t;
-        }
+        float day = 0f, dusk = 0f, night = 0f;
+        if (p < 0.06f) {
+            float t = smoothstep(0f, 0.06f, p); night = 1f - t; dusk = t;
+        } else if (p < 0.12f) {
+            float t = smoothstep(0.06f, 0.12f, p); dusk = 1f - t; day = t;
+        } else if (p < 0.52f) day = 1f;
+        else if (p < 0.62f) {
+            float t = smoothstep(0.52f, 0.62f, p); day = 1f - t; dusk = t;
+        } else if (p < 0.72f) {
+            float t = smoothstep(0.62f, 0.72f, p); dusk = 1f - t; night = t;
+        } else night = 1f;
         return new float[]{day, dusk, night};
+    }
+
+    float nightLightFactor() {
+        float p = dayPhase;
+        if (p >= 0.12f && p < 0.54f) return 0f;
+        if (p >= 0.54f && p < 0.68f) return smoothstep(0.54f, 0.68f, p);
+        if (p >= 0.68f && p < 0.98f) return 1f;
+        if (p >= 0.98f) return 1f - smoothstep(0.98f, 1f, p);
+        return 1f - smoothstep(0f, 0.12f, p);
     }
 
     static float[] blendRgb(int day, int dusk, int night, float[] w) {
@@ -760,7 +791,8 @@ public class MainActivity extends Activity {
     // ---------- OpenGL renderer ----------
     class Renderer implements GLSurfaceView.Renderer {
         int program, aPos, aColor, aMaterial, uMVP, uView, uFogColor, uLight;
-        int uFogNear, uFogFar, uNightFactor, uAsphalt, uSidewalk, uGround;
+        int uFogNear, uFogFar, uNightFactor, uDayFactor, uDuskFactor, uNightWeight;
+        int uAsphalt, uSidewalk, uGround, uRoof;
         final int[] uBuilding = new int[4];
         int staticVbo, dynamicVbo, staticCount;
         int skyProgram, skyVbo, skyPosition, uSkyTop, uSkyHorizon;
@@ -782,9 +814,9 @@ public class MainActivity extends Activity {
             "precision mediump float;\n" +
             "varying vec4 vColor; varying float vDepth; varying float vMaterial; varying float vWorldY;\n" +
             "uniform vec3 uFogColor; uniform float uLight; uniform float uFogNear; uniform float uFogFar;\n" +
-            "uniform float uNightFactor; uniform vec3 uBuilding0; uniform vec3 uBuilding1;\n" +
-            "uniform vec3 uBuilding2; uniform vec3 uBuilding3; uniform vec3 uAsphalt;\n" +
-            "uniform vec3 uSidewalk; uniform vec3 uGround;\n" +
+            "uniform float uNightFactor; uniform float uDayFactor; uniform float uDuskFactor; uniform float uNightWeight;\n" +
+            "uniform vec3 uBuilding0; uniform vec3 uBuilding1; uniform vec3 uBuilding2; uniform vec3 uBuilding3;\n" +
+            "uniform vec3 uAsphalt; uniform vec3 uSidewalk; uniform vec3 uGround; uniform vec3 uRoof;\n" +
             "void main(){ vec3 base = vColor.rgb;\n" +
             " if(vMaterial > 0.5 && vMaterial < 1.5) base = uBuilding0 * vColor.rgb;\n" +
             " else if(vMaterial > 1.5 && vMaterial < 2.5) base = uBuilding1 * vColor.rgb;\n" +
@@ -794,8 +826,17 @@ public class MainActivity extends Activity {
             " else if(vMaterial > 4.5 && vMaterial < 5.5) base = uAsphalt * vColor.rgb;\n" +
             " else if(vMaterial > 5.5 && vMaterial < 6.5) base = uSidewalk * vColor.rgb;\n" +
             " else if(vMaterial > 6.5 && vMaterial < 7.5) base = uGround * vColor.rgb;\n" +
-            " else if(vMaterial > 7.5 && vMaterial < 8.5) base = mix(vec3(0.0863,0.1176,0.2039), vColor.rgb, uNightFactor);\n" +
-            " else if(vMaterial > 8.5 && vMaterial < 9.5) base = vColor.rgb * vColor.a;\n" +
+            " else if(vMaterial > 7.5 && vMaterial < 8.5) { float side = floor(fract(vMaterial)*10.0+0.1); float parity = mod(floor(fract(vMaterial)*100.0+0.1),10.0);\n" +
+            " vec3 d = (side < 0.5 || (side > 1.5 && side < 2.5)) ? vec3(0.4784,0.6588,0.8314) : vec3(0.3294,0.4549,0.5804);\n" +
+            " vec3 s = (side < 0.5 || (side > 1.5 && side < 2.5)) ? vec3(0.4392,0.3765,0.4941) : vec3(0.2667,0.2431,0.3373);\n" +
+            " float v = parity > 0.5 ? 1.06 : 0.94; vec3 nightTint = mix(vec3(0.0863,0.1176,0.2039), vColor.rgb, uNightFactor);\n" +
+            " base = d*v*uDayFactor + s*v*uDuskFactor + nightTint*uNightWeight; }\n" +
+            " else if(vMaterial > 8.5 && vMaterial < 9.5) { float side = floor(fract(vMaterial)*10.0+0.1); float parity = mod(floor(fract(vMaterial)*100.0+0.1),10.0);\n" +
+            " vec3 d = (side < 0.5 || (side > 1.5 && side < 2.5)) ? vec3(0.4784,0.6588,0.8314) : vec3(0.3294,0.4549,0.5804);\n" +
+            " vec3 s = (side < 0.5 || (side > 1.5 && side < 2.5)) ? vec3(0.4392,0.3765,0.4941) : vec3(0.2667,0.2431,0.3373);\n" +
+            " float v = parity > 0.5 ? 1.06 : 0.94; base = d*v*uDayFactor + s*v*uDuskFactor + vColor.rgb*uNightWeight; }\n" +
+            " else if(vMaterial > 9.5 && vMaterial < 10.5) base = vColor.rgb;\n" +
+            " else if(vMaterial > 10.5 && vMaterial < 11.5) base = uRoof * vColor.rgb;\n" +
             " float f = clamp((vDepth - uFogNear) / max(1.0, uFogFar - uFogNear), 0.0, 1.0);\n" +
             " vec3 c = mix(base * uLight, uFogColor, f); gl_FragColor = vec4(c, vColor.a); }";
         final String SKY_VERT =
@@ -831,9 +872,13 @@ public class MainActivity extends Activity {
             uFogNear = GLES20.glGetUniformLocation(program, "uFogNear");
             uFogFar = GLES20.glGetUniformLocation(program, "uFogFar");
             uNightFactor = GLES20.glGetUniformLocation(program, "uNightFactor");
+            uDayFactor = GLES20.glGetUniformLocation(program, "uDayFactor");
+            uDuskFactor = GLES20.glGetUniformLocation(program, "uDuskFactor");
+            uNightWeight = GLES20.glGetUniformLocation(program, "uNightWeight");
             uAsphalt = GLES20.glGetUniformLocation(program, "uAsphalt");
             uSidewalk = GLES20.glGetUniformLocation(program, "uSidewalk");
             uGround = GLES20.glGetUniformLocation(program, "uGround");
+            uRoof = GLES20.glGetUniformLocation(program, "uRoof");
             uBuilding[0] = GLES20.glGetUniformLocation(program, "uBuilding0");
             uBuilding[1] = GLES20.glGetUniformLocation(program, "uBuilding1");
             uBuilding[2] = GLES20.glGetUniformLocation(program, "uBuilding2");
@@ -903,22 +948,22 @@ public class MainActivity extends Activity {
         }
 
         void applyPalette(float[] w) {
-            float[] fog = blendRgb(0xB0D4F0, 0xD67A56, 0x202244, w);
-            uniformColor(uFogColor, fog);
-            int[] day = {0x708496, 0xA69782, 0x84685D, 0x486570};
-            int[] dusk = {0x917368, 0xB1846C, 0xA56954, 0x706364};
-            int[] night = {0x2A374E, 0x484349, 0x433137, 0x1E3944};
+            uniformColor(uFogColor, blendRgb(0xB0D4F0, 0xD67A56, 0x202244, w));
+            int[] day = {0x8492A4, 0xB2A898, 0x947A72, 0x5C7086};
+            int[] dusk = {0x686076, 0x9A7A68, 0x805852, 0x484862};
+            int[] night = {0x343E58, 0x443E4C, 0x3A303E, 0x263048};
             for (int i = 0; i < 4; i++) uniformColor(uBuilding[i], blendRgb(day[i], dusk[i], night[i], w));
-            uniformColor(uAsphalt, blendRgb(0x41464E, 0x3B343D, 0x222630, w));
-            uniformColor(uSidewalk, blendRgb(0x919599, 0x8B6F67, 0x484C5C, w));
+            uniformColor(uAsphalt, blendRgb(0x444850, 0x3E3640, 0x222630, w));
+            uniformColor(uSidewalk, blendRgb(0x9EA2A8, 0x8A7670, 0x484C5C, w));
             uniformColor(uGround, blendRgb(0x50694E, 0x5D4C4B, 0x1C2334, w));
-            float fogNear = 55f*w[0] + 45f*w[1] + 35f*w[2];
-            float fogFar = 210f*w[0] + 185f*w[1] + 155f*w[2];
-            GLES20.glUniform1f(uFogNear, fogNear);
-            GLES20.glUniform1f(uFogFar, fogFar);
-            float nightLightFactor = clamp(w[2] + w[1] * 0.38f, 0f, 1f);
-            GLES20.glUniform1f(uNightFactor, nightLightFactor);
-            GLES20.glUniform1f(uLight, 0.96f*w[0] + 0.82f*w[1] + 0.58f*w[2]);
+            uniformColor(uRoof, blendRgb(0x6C727A, 0x5C5258, 0x2C303E, w));
+            GLES20.glUniform1f(uFogNear, 55f*w[0] + 45f*w[1] + 35f*w[2]);
+            GLES20.glUniform1f(uFogFar, 210f*w[0] + 185f*w[1] + 155f*w[2]);
+            GLES20.glUniform1f(uDayFactor, w[0]);
+            GLES20.glUniform1f(uDuskFactor, w[1]);
+            GLES20.glUniform1f(uNightWeight, w[2]);
+            GLES20.glUniform1f(uNightFactor, nightLightFactor());
+            GLES20.glUniform1f(uLight, 1.00f*w[0] + 0.84f*w[1] + 0.58f*w[2]);
         }
 
         public void onDrawFrame(GL10 gl) {
@@ -928,10 +973,10 @@ public class MainActivity extends Activity {
             update(dt);
 
             float[] weights = paletteWeights();
-            float nightLightFactor = clamp(weights[2] + weights[1] * 0.38f, 0f, 1f);
+            float nightLightFactor = nightLightFactor();
             GLES20.glClearColor(0f, 0f, 0f, 1f);
             GLES20.glClear(GLES20.GL_COLOR_BUFFER_BIT | GLES20.GL_DEPTH_BUFFER_BIT);
-            drawSky(blendRgb(0x4E92E0, 0x524878, 0x0C122A, weights),
+            drawSky(blendRgb(0x4E92E0, 0x343066, 0x0C122A, weights),
                     blendRgb(0xB0D4F0, 0xEE804E, 0x24264A, weights));
             GLES20.glUseProgram(program);
             applyPalette(weights);
@@ -967,7 +1012,7 @@ public class MainActivity extends Activity {
                 GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, dynamicVbo);
                 GLES20.glBufferData(GLES20.GL_ARRAY_BUFFER, glow.n * 4, glowBuf, GLES20.GL_DYNAMIC_DRAW);
                 GLES20.glEnable(GLES20.GL_BLEND);
-                GLES20.glBlendFunc(GLES20.GL_ONE, GLES20.GL_ONE);
+                GLES20.glBlendFunc(GLES20.GL_SRC_ALPHA, GLES20.GL_ONE);
                 GLES20.glDepthMask(false);
                 drawBuffer(dynamicVbo, glow.n / 8);
                 GLES20.glDepthMask(true);
