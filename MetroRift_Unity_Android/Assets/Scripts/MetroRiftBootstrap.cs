@@ -1,5 +1,4 @@
 using UnityEngine;
-using UnityEngine.EventSystems;
 
 public class MetroRiftBootstrap : MonoBehaviour
 {
@@ -124,7 +123,11 @@ public class MetroRiftBootstrap : MonoBehaviour
     {
         GameObject g=GameObject.CreatePrimitive(PrimitiveType.Cube);
         g.name=n; g.transform.position=p; g.transform.localScale=s; g.isStatic=true;
-        var r=g.GetComponent<Renderer>(); r.material=new Material(Shader.Find("Standard")); r.material.color=c;
+        var r=g.GetComponent<Renderer>();
+        Shader lit = MetroRiftShaders.ResolveLitShader();
+        if (lit != null)
+            r.material = new Material(lit);
+        r.material.color = c;
         if (!solid) StripCollider(g);
         return g;
     }
@@ -428,35 +431,30 @@ public class MetroRiftBootstrap : MonoBehaviour
         string objective = mission == null ? "CITY PROTOTYPE" : mission.Objective;
         GUI.Label(new Rect(pad,12,Screen.width*.9f,40), "METRORIFT  |  $" + money + "  |  " + objective);
         DrawMiniMap(pad, d);
-        if (GUI.Button(new Rect(Screen.width-pad-d*.38f, pad, d*.38f, d*.32f), paused ? "PLAY" : "II"))
-            paused = !paused;
         if (paused)
         {
-            throttle = brake = sprint = false;
-            moveX = moveY = 0f;
-            GUI.Box(new Rect(Screen.width*.28f, Screen.height*.28f, Screen.width*.44f, Screen.height*.4f), "PAUSED");
-            if (GUI.Button(new Rect(Screen.width*.36f, Screen.height*.42f, Screen.width*.28f, d*.42f), "RESUME")) paused = false;
-            if (GUI.Button(new Rect(Screen.width*.36f, Screen.height*.54f, Screen.width*.28f, d*.42f), "SAVE")) GetComponent<LocalSaveSystem>().Save();
+            GUI.Box(new Rect(Screen.width*.5f-120, Screen.height*.5f-40, 240, 80), "PAUSED\nEsc to resume");
         }
     }
 
     void DrawMiniMap(float pad, float controlSize)
     {
-        float mapSize = Mathf.Clamp(controlSize * 1.05f, 86f, 150f);
-        Rect map = new Rect(Screen.width - mapSize - pad, pad + controlSize * .42f, mapSize, mapSize);
-        GUI.Box(map, "CITY");
-        float inner = mapSize - 18f;
-        Vector2 center = new Vector2(map.x + map.width * .5f, map.y + map.height * .56f);
-        GUI.Box(new Rect(center.x - inner * .045f, map.y + 18f, inner * .09f, inner), "");
-        GUI.Box(new Rect(map.x + 9f, center.y - inner * .045f, inner, inner * .09f), "");
-        Vector3 focus = driving && vehicle != null ? vehicle.transform.position : player.position;
-        DrawMapDot(center, focus, inner, "P");
-        if (vehicle != null) DrawMapDot(center, vehicle.transform.position, inner, "C");
+        float mapSize = Mathf.Min(140f, controlSize * 0.85f);
+        Rect mapRect = new Rect(Screen.width - pad - mapSize, pad, mapSize, mapSize);
+        GUI.Box(mapRect, "");
+        Vector3 center = new Vector3(mapRect.center.x, mapRect.center.y, 0f);
+        if (player != null)
+            DrawMapDot(player.position, center, mapSize, "P");
+        if (vehicle != null)
+            DrawMapDot(vehicle.transform.position, center, mapSize, "C");
         if (mission != null && mission.TryGetMapMarker(out Vector3 marker))
-            DrawMapDot(center, marker, inner, mission.state == MissionDirector.MissionState.DeliveryActive ? "D" : "X");
+        {
+            string mark = mission.state == MissionDirector.MissionState.DeliveryActive ? "D" : "X";
+            DrawMapDot(marker, center, mapSize, mark);
+        }
     }
 
-    void DrawMapDot(Vector2 center, Vector3 world, float mapSize, string mark)
+    void DrawMapDot(Vector3 world, Vector3 center, float mapSize, string mark)
     {
         float scale = mapSize / 220f;
         float x = center.x + Mathf.Clamp(world.x, -110f, 110f) * scale;
