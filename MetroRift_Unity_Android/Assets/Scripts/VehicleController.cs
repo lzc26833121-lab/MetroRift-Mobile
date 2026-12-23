@@ -51,6 +51,7 @@ public class VehicleController : MonoBehaviour
         float highSpeedCut = Mathf.Lerp(1f, 0.42f, Mathf.InverseLerp(8f, 22f, speed));
         if (speed > 0.6f)
         {
+            // Positive steer rotates forward (+Z) toward screen-right (+X); reverse steering is mirrored below.
             float yaw = steer * 62f * steerAuthority * highSpeedCut * Time.fixedDeltaTime;
             if (forward < -0.4f) yaw = -yaw;
             rb.MoveRotation(rb.rotation * Quaternion.Euler(0f, yaw, 0f));
