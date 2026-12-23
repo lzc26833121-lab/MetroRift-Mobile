@@ -355,7 +355,11 @@ public class MetroRiftBootstrap : MonoBehaviour
             if (t.fingerId == lookFinger)
             {
                 if (t.phase == TouchPhase.Ended || t.phase == TouchPhase.Canceled) lookFinger = -1;
-                else if (t.phase == TouchPhase.Moved) lookX += t.deltaPosition.x * .16f;
+                else if (t.phase == TouchPhase.Moved)
+                {
+                    lookX += t.deltaPosition.x * .16f;
+                    lookY += t.deltaPosition.y * .16f;
+                }
             }
         }
     }
@@ -374,7 +378,10 @@ public class MetroRiftBootstrap : MonoBehaviour
                 lookDragging = Event.current.mousePosition.x > Screen.width * .48f;
             if (Event.current.type == EventType.MouseUp) lookDragging = false;
             if (lookDragging && Event.current.type == EventType.MouseDrag)
+            {
                 lookX += Event.current.delta.x * .16f;
+                lookY -= Event.current.delta.y * .16f;
+            }
             if (Event.current.type==EventType.MouseDown || Event.current.type==EventType.MouseDrag)
             {
                 Vector2 mp=Event.current.mousePosition;
