@@ -61,6 +61,17 @@ public class MissionDirector : MonoBehaviour
         return false;
     }
 
+    static Shader ResolveLitShader()
+    {
+        Shader s = Shader.Find("Standard");
+        if (s != null) return s;
+        s = Shader.Find("Mobile/Diffuse");
+        if (s != null) return s;
+        s = Shader.Find("Legacy Shaders/Diffuse");
+        if (s != null) return s;
+        return Shader.Find("Unlit/Color");
+    }
+
     void Start()
     {
         GameObject marker = GameObject.CreatePrimitive(PrimitiveType.Cylinder);
@@ -69,7 +80,9 @@ public class MissionDirector : MonoBehaviour
         marker.transform.localScale = new Vector3(3.2f, .18f, 3.2f);
         Strip(marker);
         var r = marker.GetComponent<Renderer>();
-        r.material = new Material(Shader.Find("Standard"));
+        Shader lit = ResolveLitShader();
+        if (lit != null)
+            r.material = new Material(lit);
         r.material.color = new Color(.1f, .75f, 1f);
         checkpoint = marker.transform;
         if (state != MissionState.ReachVehicle && state != MissionState.DriveToCheckpoint)
@@ -188,7 +201,9 @@ public class MissionDirector : MonoBehaviour
         pillar.transform.localScale = new Vector3(1.15f, 8f, 1.15f);
         Strip(pillar);
         var renderer = pillar.GetComponent<Renderer>();
-        renderer.material = new Material(Shader.Find("Standard"));
+        Shader lit = ResolveLitShader();
+        if (lit != null)
+            renderer.material = new Material(lit);
         renderer.material.color = new Color(1f, .62f, .12f);
         var glow = new GameObject("Delivery Glow");
         glow.transform.SetParent(pillar.transform, false);
