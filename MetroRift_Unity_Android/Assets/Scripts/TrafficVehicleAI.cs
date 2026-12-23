@@ -2,7 +2,8 @@ using UnityEngine;
 
 /// <summary>
 /// Kinematic lane traffic: intersection slowdown, follow gap, full stop when the
-/// player car is blocking the lane ahead. Tunable fields document defaults.
+/// player car is blocking the lane ahead. Reacts to player impacts with a
+/// brake-and-flash startled state. Tunable fields document defaults.
 /// </summary>
 public class TrafficVehicleAI : MonoBehaviour
 {
@@ -24,9 +25,21 @@ public class TrafficVehicleAI : MonoBehaviour
     [Tooltip("How far ahead to scan for other traffic/player. Default 22.")]
     public float lookAhead = 22f;
 
+    [Header("Impact reaction")]
+    [Tooltip("Seconds to stay stopped and flash after a player hit. Default 2.2.")]
+    public float startledDuration = 2.2f;
+    [Tooltip("Minimum relative impact speed (m/s) to trigger reaction. Default 3.5.")]
+    public float impactMinRelativeSpeed = 3.5f;
+    [Tooltip("Flash rate (Hz) while startled. Default 6.")]
+    public float flashHz = 6f;
+
     float laneX, direction, baseY, phase;
     Rigidbody rb;
     float baseCruise;
+    float startledTimer;
+    Renderer bodyRenderer;
+    Color baseColor = Color.white;
+    bool hasBaseColor;
 
     void Start()
     {
@@ -37,11 +50,66 @@ public class TrafficVehicleAI : MonoBehaviour
         cruiseSpeed = baseCruise;
         phase = Random.Range(0f, 10f);
         rb = GetComponent<Rigidbody>();
+        bodyRenderer = GetComponentInChildren<Renderer>();
+        if (bodyRenderer != null && bodyRenderer.material != null)
+        {
+            baseColor = bodyRenderer.material.color;
+            hasBaseColor = true;
+        }
+    }
+
+    void OnCollisionEnter(Collision collision)
+    {
+        if (startledTimer > 0f) return;
+        var game = MetroRiftBootstrap.Instance;
+        if (game == null || game.vehicle == null) return;
+        if (collision.rigidbody == null) return;
+        // Player vehicle is the only non-kinematic car we care about.
+        if (collision.gameObject != game.vehicle.gameObject &&
+            collision.rigidbody.gameObject != game.vehicle.gameObject)
+            return;
+        float rel = collision.relativeVelocity.magnitude;
+        if (rel < impactMinRelativeSpeed) return;
+        startledTimer = startledDuration;
+        // Scare nearby pedestrians.
+        ScareNearbyPeds(14f);
+    }
+
+    void ScareNearbyPeds(float radius)
+    {
+        var peds = FindObjectsOfType<PedestrianAI>();
+        Vector3 origin = transform.position;
+        for (int i = 0; i < peds.Length; i++)
+        {
+            var p = peds[i];
+            if (p == null) continue;
+            if ((p.transform.position - origin).sqrMagnitude > radius * radius) continue;
+            p.Scare(1.8f);
+        }
     }
 
     void FixedUpdate()
     {
         phase += Time.fixedDeltaTime;
+        if (startledTimer > 0f)
+        {
+            startledTimer -= Time.fixedDeltaTime;
+            // Flash lights / body color while stopped.
+            if (bodyRenderer != null && hasBaseColor)
+            {
+                float blink = Mathf.Sin(Time.time * flashHz * Mathf.PI * 2f) * 0.5f + 0.5f;
+                bodyRenderer.material.color = Color.Lerp(baseColor, new Color(1f, 0.15f, 0.1f), blink);
+            }
+            // Stay put while startled.
+            Vector3 hold = rb != null ? rb.position : transform.position;
+            hold = new Vector3(laneX, baseY, hold.z);
+            if (rb != null) rb.MovePosition(hold);
+            else transform.position = hold;
+            if (startledTimer <= 0f && bodyRenderer != null && hasBaseColor)
+                bodyRenderer.material.color = baseColor;
+            return;
+        }
+
         float currentSpeed = baseCruise;
 
         // Intersection: main cross at z≈0 (also x≈0 for the crossing arm).
@@ -81,7 +149,6 @@ public class TrafficVehicleAI : MonoBehaviour
 
     float ScanTrafficPeers(float speed)
     {
-        // Lightweight: only consider other TrafficVehicleAI instances in the scene.
         var peers = FindObjectsOfType<TrafficVehicleAI>();
         for (int i = 0; i < peers.Length; i++)
         {

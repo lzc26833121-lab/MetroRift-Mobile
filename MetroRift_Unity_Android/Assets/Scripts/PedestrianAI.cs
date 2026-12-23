@@ -2,7 +2,8 @@ using UnityEngine;
 
 /// <summary>
 /// Sidewalk walker with occasional crosswalk crossings, vehicle avoidance, and
-/// stay-off-road-center rules. Tunable fields document defaults.
+/// stay-off-road-center rules. Can be Scare()'d by nearby traffic impacts.
+/// Tunable fields document defaults.
 /// </summary>
 public class PedestrianAI : MonoBehaviour
 {
@@ -23,6 +24,10 @@ public class PedestrianAI : MonoBehaviour
     public float roadHalfWidth = 7.2f;
     [Tooltip("Sidewalk centerline offset from origin. Default 9.2.")]
     public float sidewalkOffset = 9.2f;
+    [Tooltip("Extra flee duration applied by Scare(). Default 1.6.")]
+    public float scareDuration = 1.6f;
+    [Tooltip("Player vehicle speed (m/s) above which near approaches always scare. Default 8.")]
+    public float fastApproachSpeed = 8f;
 
     Vector3 destination;
     float pause, baseWalk;
@@ -37,6 +42,32 @@ public class PedestrianAI : MonoBehaviour
         ChooseDestination();
     }
 
+    /// <summary>External scare (e.g. traffic impact nearby). Forces a flee burst.</summary>
+    public void Scare(float duration = -1f)
+    {
+        float d = duration > 0f ? duration : scareDuration;
+        fleeTimer = Mathf.Max(fleeTimer, d);
+        // Abandon current destination; pick a sidewalk escape.
+        crossing = false;
+        Vector3 p = transform.position;
+        if (Mathf.Abs(p.x) < roadHalfWidth && Mathf.Abs(p.z) < roadHalfWidth)
+        {
+            if (Mathf.Abs(p.x) >= Mathf.Abs(p.z))
+                p.x = p.x >= 0f ? sidewalkOffset : -sidewalkOffset;
+            else
+                p.z = p.z >= 0f ? sidewalkOffset : -sidewalkOffset;
+        }
+        else if (Mathf.Abs(Mathf.Abs(p.x) - sidewalkOffset) < 1.8f)
+            p.z += Random.Range(-18f, 18f);
+        else
+            p.x += Random.Range(-18f, 18f);
+        p.y = 0.95f;
+        p.x = Mathf.Clamp(p.x, -105f, 105f);
+        p.z = Mathf.Clamp(p.z, -105f, 105f);
+        destination = p;
+        pause = 0f;
+    }
+
     void Update()
     {
         if (pause > 0f) { pause -= Time.deltaTime; return; }
@@ -49,8 +80,14 @@ public class PedestrianAI : MonoBehaviour
         if (delta.magnitude < 0.8f)
         {
             if (crossing) crossing = false;
-            pause = Random.Range(1f, 3.5f);
-            ChooseDestination();
+            if (fleeTimer <= 0f)
+            {
+                pause = Random.Range(1f, 3.5f);
+                ChooseDestination();
+                return;
+            }
+            // Still fleeing: pick another escape point immediately.
+            Scare(fleeTimer);
             return;
         }
 
@@ -58,7 +95,7 @@ public class PedestrianAI : MonoBehaviour
         if (avoid.sqrMagnitude > 0.01f)
         {
             direction = (direction + avoid * 1.6f).normalized;
-            fleeTimer = 0.6f;
+            fleeTimer = Mathf.Max(fleeTimer, 0.6f);
         }
         else if (fleeTimer > 0f)
             fleeTimer -= Time.deltaTime;
@@ -82,6 +119,15 @@ public class PedestrianAI : MonoBehaviour
         toMe.y = 0f;
         float dist = toMe.magnitude;
         if (dist > vehicleThreatRange || dist < 0.01f) return Vector3.zero;
+
+        float vehicleSpeed = 0f;
+        var vrb = game.vehicle.GetComponent<Rigidbody>();
+        if (vrb != null) vehicleSpeed = vrb.velocity.magnitude;
+
+        // Fast approach near the ped → auto scare.
+        if (vehicleSpeed >= fastApproachSpeed && dist < vehicleThreatRange * 0.85f)
+            fleeTimer = Mathf.Max(fleeTimer, scareDuration * 0.75f);
+
         float urgency = 1f - Mathf.Clamp01((dist - vehiclePanicRange) / Mathf.Max(0.1f, vehicleThreatRange - vehiclePanicRange));
         if (dist < vehiclePanicRange) speed = baseWalk * fleeSpeedMultiplier;
         Vector3 push = toMe.normalized;

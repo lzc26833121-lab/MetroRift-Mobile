@@ -5,6 +5,8 @@ public class MissionDirector : MonoBehaviour
     public enum MissionState { ReachVehicle, DriveToCheckpoint, Complete, DeliveryActive, DeliveryFailed }
     public const int MaxSavedState = (int)MissionState.DeliveryFailed;
 
+    public enum DeliveryDifficulty { Easy = 0, Normal = 1, Hard = 2 }
+
     public MissionState state = MissionState.ReachVehicle;
     Transform checkpoint;
     Transform beacon;
@@ -12,6 +14,34 @@ public class MissionDirector : MonoBehaviour
     float timeLeft;
     float offerDistance;
     int destIndex = -1;
+
+    [Header("Delivery difficulty (tunable)")]
+    [Tooltip("Starting difficulty when Accept is pressed. Cycles Easy→Normal→Hard after each success if cycleDifficulty is true.")]
+    public DeliveryDifficulty difficulty = DeliveryDifficulty.Normal;
+    [Tooltip("If true, difficulty advances after each successful delivery. Default true.")]
+    public bool cycleDifficulty = true;
+    [Tooltip("Time limit scale for Easy. Default 1.25 (more time).")]
+    public float easyTimeScale = 1.25f;
+    [Tooltip("Time limit scale for Normal. Default 1.0.")]
+    public float normalTimeScale = 1.0f;
+    [Tooltip("Time limit scale for Hard. Default 0.72 (less time).")]
+    public float hardTimeScale = 0.72f;
+    [Tooltip("Payout scale for Easy. Default 0.85.")]
+    public float easyPayScale = 0.85f;
+    [Tooltip("Payout scale for Normal. Default 1.0.")]
+    public float normalPayScale = 1.0f;
+    [Tooltip("Payout scale for Hard. Default 1.35.")]
+    public float hardPayScale = 1.35f;
+
+    [Header("Chain streak bonus (tunable)")]
+    [Tooltip("Extra payout fraction per consecutive success. Default 0.12 (12%).")]
+    public float chainBonusPerStreak = 0.12f;
+    [Tooltip("Cap on chain payout multiplier bonus. Default 0.60 (max +60%).")]
+    public float maxChainBonus = 0.60f;
+    [Tooltip("Runtime streak; resets on fail or scene reload. Not persisted.")]
+    public int chainStreak = 0;
+
+    DeliveryDifficulty activeDifficulty = DeliveryDifficulty.Normal;
 
     static readonly Vector3[] DropPoints =
     {
@@ -39,9 +69,18 @@ public class MissionDirector : MonoBehaviour
         {
             if (state == MissionState.ReachVehicle) return "OBJECTIVE: ENTER THE RED CAR";
             if (state == MissionState.DriveToCheckpoint) return "OBJECTIVE: REACH THE BLUE CHECKPOINT";
-            if (state == MissionState.DeliveryActive) return "DELIVERY: REACH THE BEACON  " + Mathf.CeilToInt(Mathf.Max(0f, timeLeft)) + "s";
+            if (state == MissionState.DeliveryActive)
+            {
+                string tier = activeDifficulty == DeliveryDifficulty.Easy ? "EASY"
+                    : activeDifficulty == DeliveryDifficulty.Hard ? "HARD" : "NORMAL";
+                string chain = chainStreak > 0 ? ("  x" + (chainStreak + 1)) : "";
+                return "DELIVERY " + tier + chain + ": BEACON  " + Mathf.CeilToInt(Mathf.Max(0f, timeLeft)) + "s";
+            }
             if (state == MissionState.DeliveryFailed) return "DELIVERY FAILED: ACCEPT AGAIN";
-            return "DELIVERY READY: ACCEPT ORDER";
+            string next = difficulty == DeliveryDifficulty.Easy ? "EASY"
+                : difficulty == DeliveryDifficulty.Hard ? "HARD" : "NORMAL";
+            string streakHud = chainStreak > 0 ? ("  STREAK " + chainStreak) : "";
+            return "DELIVERY READY (" + next + ")" + streakHud + ": ACCEPT ORDER";
         }
     }
 
@@ -156,9 +195,28 @@ public class MissionDirector : MonoBehaviour
         Vector3 from = game.vehicle.transform.position;
         destIndex = PickDrop(from);
         offerDistance = FlatDistance(from, DropPoints[destIndex]);
-        timeLeft = Mathf.Clamp(offerDistance / 8f + 22f, 28f, 100f);
+
+        activeDifficulty = difficulty;
+        float tScale = TimeScaleFor(activeDifficulty);
+        float baseTime = Mathf.Clamp(offerDistance / 8f + 22f, 28f, 100f);
+        timeLeft = baseTime * tScale;
+
         state = MissionState.DeliveryActive;
         SpawnBeacon(destIndex, true);
+    }
+
+    float TimeScaleFor(DeliveryDifficulty d)
+    {
+        if (d == DeliveryDifficulty.Easy) return easyTimeScale;
+        if (d == DeliveryDifficulty.Hard) return hardTimeScale;
+        return normalTimeScale;
+    }
+
+    float PayScaleFor(DeliveryDifficulty d)
+    {
+        if (d == DeliveryDifficulty.Easy) return easyPayScale;
+        if (d == DeliveryDifficulty.Hard) return hardPayScale;
+        return normalPayScale;
     }
 
     int PickDrop(Vector3 from)
@@ -193,12 +251,18 @@ public class MissionDirector : MonoBehaviour
         Shader lit = MetroRiftShaders.ResolveLitShader();
         if (lit != null)
             renderer.material = new Material(lit);
-        renderer.material.color = new Color(1f, .62f, .12f);
+        // Hard = redder, Easy = greener, Normal = orange
+        if (activeDifficulty == DeliveryDifficulty.Hard)
+            renderer.material.color = new Color(1f, .28f, .18f);
+        else if (activeDifficulty == DeliveryDifficulty.Easy)
+            renderer.material.color = new Color(.35f, .95f, .4f);
+        else
+            renderer.material.color = new Color(1f, .62f, .12f);
         var glow = new GameObject("Delivery Glow");
         glow.transform.SetParent(pillar.transform, false);
         var light = glow.AddComponent<Light>();
         light.type = LightType.Point;
-        light.color = new Color(1f, .72f, .25f);
+        light.color = renderer.material.color;
         light.range = 18f;
         light.intensity = 2.2f;
         beacon = pillar.transform;
@@ -207,8 +271,16 @@ public class MissionDirector : MonoBehaviour
 
     void CompleteDelivery(MetroRiftBootstrap game)
     {
-        int payout = Mathf.RoundToInt(50f + offerDistance * 2f + Mathf.Max(0f, timeLeft) * 5f);
+        float payScale = PayScaleFor(activeDifficulty);
+        float chainMul = 1f + Mathf.Min(maxChainBonus, chainStreak * chainBonusPerStreak);
+        int payout = Mathf.RoundToInt((50f + offerDistance * 2f + Mathf.Max(0f, timeLeft) * 5f) * payScale * chainMul);
         game.money += payout;
+        chainStreak++;
+        if (cycleDifficulty)
+        {
+            int next = ((int)difficulty + 1) % 3;
+            difficulty = (DeliveryDifficulty)next;
+        }
         state = MissionState.Complete;
         timeLeft = 0f;
         if (beacon != null) Destroy(beacon.gameObject);
@@ -219,6 +291,7 @@ public class MissionDirector : MonoBehaviour
 
     void FailDelivery()
     {
+        chainStreak = 0;
         state = MissionState.DeliveryFailed;
         timeLeft = 0f;
         if (beacon != null) Destroy(beacon.gameObject);
