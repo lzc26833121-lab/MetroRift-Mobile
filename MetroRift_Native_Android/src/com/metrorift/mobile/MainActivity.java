@@ -287,8 +287,8 @@ public class MainActivity extends Activity {
             float z0 = z + (float) Math.sin(a0) * radius;
             float x1 = x + (float) Math.cos(a1) * radius;
             float z1 = z + (float) Math.sin(a1) * radius;
-            addGlowTriangle(out, x,0.03f,z,centerAlpha, x0,0.03f,z0,0f,
-                    x1,0.03f,z1,0f, 1f,0.831f,0.518f);
+            addGlowTriangle(out, x,0.18f,z,centerAlpha, x0,0.18f,z0,0f,
+                    x1,0.18f,z1,0f, 1f,0.831f,0.518f);
         }
     }
 
