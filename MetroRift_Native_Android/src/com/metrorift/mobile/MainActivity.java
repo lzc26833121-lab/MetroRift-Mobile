@@ -28,7 +28,7 @@ import javax.microedition.khronos.egl.EGLConfig;
 import javax.microedition.khronos.opengles.GL10;
 
 /**
- * MetroRift v0.1 — native Android (Java + OpenGL ES 2.0) port of the
+ * MetroRift v0.2 — native Android (Java + OpenGL ES 2.0) port of the
  * Unity prototype in MetroRift-Mobile (MetroRift_Unity_Android).
  * Single Activity, procedural city, no external assets.
  */
@@ -315,7 +315,8 @@ public class MainActivity extends Activity {
             driving = false;
             gasHeld = brakeHeld = false;
             float yaw = deg2rad(carYaw);
-            float rx = (float) Math.cos(yaw), rz = (float) -Math.sin(yaw);
+            // OpenGL port: screen-right is (-cos(yaw), sin(yaw)).
+        float rx = (float) -Math.cos(yaw), rz = (float) Math.sin(yaw);
             float[][] spots = {
                 {carX + rx * 2.6f, carZ + rz * 2.6f},
                 {carX - rx * 2.6f, carZ - rz * 2.6f},
@@ -389,7 +390,7 @@ public class MainActivity extends Activity {
     void updatePlayer(float dt) {
         float yaw = deg2rad(camYaw);
         float fx = (float) Math.sin(yaw), fz = (float) Math.cos(yaw);
-        float rx = (float) Math.cos(yaw), rz = (float) -Math.sin(yaw);
+        float rx = (float) -Math.cos(yaw), rz = (float) Math.sin(yaw);
         float dx = fx * joyY + rx * joyX;
         float dz = fz * joyY + rz * joyX;
         float len = (float) Math.sqrt(dx * dx + dz * dz);
@@ -446,7 +447,8 @@ public class MainActivity extends Activity {
         if (speed > 0.6f) {
             float authority = clamp((speed - 0.6f) / 1.6f, 0f, 1f);
             float highCut = lerp(1f, 0.42f, clamp((speed - 8f) / 14f, 0f, 1f));
-            float yawRate = joyX * 62f * authority * highCut;
+            // Positive joystick X means screen-right; with this port's basis that is negative yaw.
+            float yawRate = -joyX * 62f * authority * highCut;
             if (forward < -0.4f) yawRate = -yawRate;
             carYaw += yawRate * dt;
         }
@@ -822,7 +824,7 @@ public class MainActivity extends Activity {
             paint.setColor(0xFFFFFFFF);
             paint.setTextSize(s * 0.052f);
             paint.setFakeBoldText(true);
-            canvas.drawText("MetroRift v0.1   $" + money, pad + 18, pad + s * 0.065f, paint);
+            canvas.drawText("MetroRift v0.2   $" + money, pad + 18, pad + s * 0.065f, paint);
             paint.setFakeBoldText(false);
             paint.setTextSize(s * 0.045f);
             paint.setColor(0xFFFFD23F);
@@ -992,7 +994,8 @@ public class MainActivity extends Activity {
                         } else if (role == -2) {
                             float[] last = pointerLast.get(id);
                             if (last != null && !paused) {
-                                camYaw += (px - last[0]) * 0.16f;
+                                // Rightward finger drag rotates the OpenGL camera toward screen-right (negative yaw).
+                                camYaw -= (px - last[0]) * 0.16f;
                                 camPitch = clamp(camPitch + (py - last[1]) * 0.10f, 5f, 42f);
                             }
                         }
