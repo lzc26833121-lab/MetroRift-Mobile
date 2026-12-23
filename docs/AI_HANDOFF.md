@@ -123,3 +123,26 @@ That archive was generated in the chat workflow; it was **not shown to be commit
 - **Validation performed:** exact Unity version, build target, device/API, logs, and result.
 - **Not tested:**
 - **Known risks / follow-up:**
+
+
+### 2026-12-24 — GPT direction-sign correction (feature branch; awaiting review)
+
+- **Branch:** `fix/direction-coordinate-signs`
+- **Base:** `main` at `1b68b77c2176bb28ebc49dd9e910c083bd87f89c`
+- **Scope correction:** The owner clarified that the reported real-device reversal originated in the separate native OpenGL port `MetroRift-v0.1.apk`, not in the Unity implementation. The current repository tree contains the Unity project only; it contains neither the native OpenGL source tree nor `MetroRift-v0.1.apk`. Therefore this branch does **not** claim to repair or rebuild the native APK.
+- **Files changed:**
+  - `MetroRift_Unity_Android/Assets/Scripts/ThirdPersonController.cs`: restored Unity's camera-relative horizontal movement to `forward * z + right * x`. Positive horizontal input now maps to the camera-relative right vector; forward/back remains on `forward * z`.
+  - `MetroRift_Unity_Android/Assets/Scripts/CameraRig.cs`: restored `yaw += game.lookX`; editor Mouse X now uses the same positive-right yaw convention. Editor Mouse Y now subtracts positive upward mouse movement from pitch, matching the upward-look convention.
+  - `MetroRift_Unity_Android/Assets/Scripts/MetroRiftBootstrap.cs`: documented the distinct coordinate origins. Touch Y grows upward, while IMGUI mouse Y grows downward, so the existing `lookY -= Event.current.delta.y` is intentionally retained. The IMGUI camera-drag handler is restricted to the left mouse button so it does not double-process the right-button Editor Mouse X/Y path.
+  - `MetroRift_Unity_Android/Assets/Scripts/VehicleController.cs`: steering behavior was **not sign-flipped**. Added a comment documenting the existing convention: positive steer produces positive yaw (forward +Z rotates toward +X); when reversing, yaw is negated so reverse steering behaves oppositely. This is a source-level reasoning check, not a driving test.
+- **Direction mapping review (static only):**
+  - Walk: `moveX > 0` → `+right` → camera-relative right; `moveX < 0` → left.
+  - Vehicle: `steer > 0` → positive yaw; with the Unity vehicle's forward +Z, positive yaw turns toward +X. When longitudinal velocity is reverse, yaw is negated.
+  - Touch camera: finger right → positive `lookX` → positive yaw; finger left → negative yaw.
+  - Touch vertical: finger up → positive `lookY` → lower orbit pitch → camera looks higher; finger down does the inverse.
+  - IMGUI vertical: GUI Y is top-origin, so upward mouse movement has negative `delta.y`; the retained negation produces positive `lookY`, matching touch.
+  - Editor right-mouse: positive Mouse X adds yaw; positive Mouse Y subtracts pitch, matching the same look convention. Left-button IMGUI drag and right-button Editor look are kept separate.
+- **Validation:** Source expressions and sign paths were inspected after edits. No Unity Editor executable/build environment is available in this workflow, so Unity compilation, Android APK packaging, and installation were not performed. No device was available for physical-control tests.
+- **Required owner/device retest (not performed):** walk left/right; drive left/right in forward and reverse; camera drag left/right; camera drag up/down; Editor left-button IMGUI drag and right-button Mouse X/Y. All are marked **UNTESTED ON DEVICE**.
+- **Native OpenGL port:** The owner supplied the target relation `forward = (sin yaw, cos yaw)` and screen-right `(-cos yaw, sin yaw)`. The native source is not present in this repository, so the native walk, vehicle, and camera coordinate transforms remain unmodified and unresolved. The native source project (or its repository/branch) and the current APK are required to implement that port-side correction and produce a version-incremented installable APK.
+- **Status:** Unity source sign correction submitted for review on this feature branch only. Native OpenGL fix, Unity build, APK, and all runtime/device acceptance tests remain outstanding. Do not mark the整改单 as passed until owner retest succeeds.
