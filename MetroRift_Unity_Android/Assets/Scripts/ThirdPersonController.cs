@@ -33,7 +33,9 @@ public class ThirdPersonController : MonoBehaviour
         Vector3 forward = Vector3.ProjectOnPlane(camFwd, Vector3.up).normalized;
         if (forward.sqrMagnitude < 0.001f) forward = Vector3.forward;
         Vector3 right = Vector3.Cross(Vector3.up, forward).normalized;
-        Vector3 dir = forward * z + right * x;
+
+        // Screen-left joystick is mapped to character-left in the camera-relative frame.
+        Vector3 dir = forward * z - right * x;
         if (dir.sqrMagnitude > 1f) dir.Normalize();
 
         float speed = sprint ? 7.2f : 4.5f;
