@@ -208,7 +208,7 @@ public class MainActivity extends Activity {
 
     void addBuildingWindows(FloatList out, float x, float z, float width, float height, int buildingId) {
         // Reserve 3.6m at the base and 1.4m at the roof.
-        int rows = Math.max(0, (int) Math.floor((height - 5.0f) / 3.2f) + 1);
+        int rows = Math.max(0, (int) Math.floor((height - 6.75f) / 3.2f) + 1);
         int columns = Math.max(1, (int) Math.floor((width - 1.2f) / 3.0f) + 1);
         int threshold = height >= 22f ? 36 : 28;
         for (int side = 0; side < 4; side++) {
@@ -216,7 +216,7 @@ public class MainActivity extends Activity {
                 float wy = 4.475f + row * 3.2f;
                 for (int col = 0; col < columns; col++) {
                     if (winHash(buildingId, side, row, col / 2) % 10 >= 7) continue;
-                    boolean lit = winHash(buildingId, side, row, col) % 100 < threshold;
+                    boolean lit = winHash(buildingId, side, row, col) % 100 < (threshold * 10 / 7);
                     int tint = winHash(buildingId, side, row, col + 97) % 10;
                     int nightColor = tint < 5 ? 0xFFFFCE68
                             : (tint < 8 ? 0xFFFCE092 : 0xFF80D4F8);
@@ -224,11 +224,11 @@ public class MainActivity extends Activity {
                             ? 0xFF161E34 : 0xFF101628;
                     float offset = (col - (columns - 1) * 0.5f) * 3.0f;
                     float wx = x, wz = z, yaw = 0f;
-                    if (side == 0) { wx += offset; wz += width * 0.5f + 0.04f; }
-                    else if (side == 1) { wx += offset; wz -= width * 0.5f + 0.04f; }
-                    else if (side == 2) { wx += width * 0.5f + 0.04f; wz += offset; yaw = 90f; }
-                    else { wx -= width * 0.5f + 0.04f; wz += offset; yaw = 90f; }
-                    float material = (lit ? 8f : 9f) + side * 0.1f + (row & 1) * 0.01f;
+                    if (side == 0) { wx += offset; wz += width * 0.5f + 0.02f; }
+                    else if (side == 1) { wx += offset; wz -= width * 0.5f + 0.02f; }
+                    else if (side == 2) { wx += width * 0.5f + 0.02f; wz += offset; yaw = 90f; }
+                    else { wx -= width * 0.5f + 0.02f; wz += offset; yaw = 90f; }
+                    float material = (lit ? 8f : 9f) + side * 0.05f + (row & 1) * 0.025f;
                     addBoxMaterial(out, wx, wy, wz, 1.40f, 1.75f, 0.04f, yaw, nightColor, 1f, material);
                 }
             }
@@ -822,16 +822,16 @@ public class MainActivity extends Activity {
             " else if(vMaterial > 1.5 && vMaterial < 2.5) base = uBuilding1 * vColor.rgb;\n" +
             " else if(vMaterial > 2.5 && vMaterial < 3.5) base = uBuilding2 * vColor.rgb;\n" +
             " else if(vMaterial > 3.5 && vMaterial < 4.5) base = uBuilding3 * vColor.rgb;\n" +
-            " if(vMaterial > 0.5 && vMaterial < 4.5 && vWorldY < 3.6) base *= 0.88;\n" +
+            " if(vMaterial > 0.5 && vMaterial < 4.5 && vWorldY <= 3.6) base *= 0.88;\n" +
             " else if(vMaterial > 4.5 && vMaterial < 5.5) base = uAsphalt * vColor.rgb;\n" +
             " else if(vMaterial > 5.5 && vMaterial < 6.5) base = uSidewalk * vColor.rgb;\n" +
             " else if(vMaterial > 6.5 && vMaterial < 7.5) base = uGround * vColor.rgb;\n" +
-            " else if(vMaterial > 7.5 && vMaterial < 8.5) { float side = floor(fract(vMaterial)*10.0+0.1); float parity = mod(floor(fract(vMaterial)*100.0+0.1),10.0);\n" +
+            " else if(vMaterial > 7.5 && vMaterial < 8.5) { float side = floor(fract(vMaterial)*20.0+0.1); float parity = mod(floor(fract(vMaterial)*40.0+0.1),2.0);\n" +
             " vec3 d = (side < 0.5 || (side > 1.5 && side < 2.5)) ? vec3(0.4784,0.6588,0.8314) : vec3(0.3294,0.4549,0.5804);\n" +
             " vec3 s = (side < 0.5 || (side > 1.5 && side < 2.5)) ? vec3(0.4392,0.3765,0.4941) : vec3(0.2667,0.2431,0.3373);\n" +
             " float v = parity > 0.5 ? 1.06 : 0.94; vec3 nightTint = mix(vec3(0.0863,0.1176,0.2039), vColor.rgb, uNightFactor);\n" +
             " base = d*v*uDayFactor + s*v*uDuskFactor + nightTint*uNightWeight; }\n" +
-            " else if(vMaterial > 8.5 && vMaterial < 9.5) { float side = floor(fract(vMaterial)*10.0+0.1); float parity = mod(floor(fract(vMaterial)*100.0+0.1),10.0);\n" +
+            " else if(vMaterial > 8.5 && vMaterial < 9.5) { float side = floor(fract(vMaterial)*20.0+0.1); float parity = mod(floor(fract(vMaterial)*40.0+0.1),2.0);\n" +
             " vec3 d = (side < 0.5 || (side > 1.5 && side < 2.5)) ? vec3(0.4784,0.6588,0.8314) : vec3(0.3294,0.4549,0.5804);\n" +
             " vec3 s = (side < 0.5 || (side > 1.5 && side < 2.5)) ? vec3(0.4392,0.3765,0.4941) : vec3(0.2667,0.2431,0.3373);\n" +
             " float v = parity > 0.5 ? 1.06 : 0.94; base = d*v*uDayFactor + s*v*uDuskFactor + vColor.rgb*uNightWeight; }\n" +
