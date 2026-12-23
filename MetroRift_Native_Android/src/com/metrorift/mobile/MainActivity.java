@@ -228,7 +228,7 @@ public class MainActivity extends Activity {
                     else if (side == 1) { wx += offset; wz -= width * 0.5f + 0.02f; }
                     else if (side == 2) { wx += width * 0.5f + 0.02f; wz += offset; yaw = 90f; }
                     else { wx -= width * 0.5f + 0.02f; wz += offset; yaw = 90f; }
-                    float material = (lit ? 8f : 9f) + side * 0.05f + (row & 1) * 0.025f;
+                    float material = (lit ? 8f : 9f) + side * 0.1f + (row & 1) * 0.05f;
                     addBoxMaterial(out, wx, wy, wz, 1.40f, 1.75f, 0.04f, yaw, nightColor, 1f, material);
                 }
             }
@@ -826,12 +826,12 @@ public class MainActivity extends Activity {
             " else if(vMaterial > 4.5 && vMaterial < 5.5) base = uAsphalt * vColor.rgb;\n" +
             " else if(vMaterial > 5.5 && vMaterial < 6.5) base = uSidewalk * vColor.rgb;\n" +
             " else if(vMaterial > 6.5 && vMaterial < 7.5) base = uGround * vColor.rgb;\n" +
-            " else if(vMaterial > 7.5 && vMaterial < 8.5) { float side = floor(fract(vMaterial)*20.0+0.1); float parity = mod(floor(fract(vMaterial)*40.0+0.1),2.0);\n" +
+            " else if(vMaterial > 7.5 && vMaterial < 8.5) { float side = floor(fract(vMaterial)*10.0+0.1); float parity = mod(floor(fract(vMaterial)*20.0+0.1),2.0);\n" +
             " vec3 d = (side < 0.5 || (side > 1.5 && side < 2.5)) ? vec3(0.4784,0.6588,0.8314) : vec3(0.3294,0.4549,0.5804);\n" +
             " vec3 s = (side < 0.5 || (side > 1.5 && side < 2.5)) ? vec3(0.4392,0.3765,0.4941) : vec3(0.2667,0.2431,0.3373);\n" +
             " float v = parity > 0.5 ? 1.06 : 0.94; vec3 nightTint = mix(vec3(0.0863,0.1176,0.2039), vColor.rgb, uNightFactor);\n" +
             " base = d*v*uDayFactor + s*v*uDuskFactor + nightTint*uNightWeight; }\n" +
-            " else if(vMaterial > 8.5 && vMaterial < 9.5) { float side = floor(fract(vMaterial)*20.0+0.1); float parity = mod(floor(fract(vMaterial)*40.0+0.1),2.0);\n" +
+            " else if(vMaterial > 8.5 && vMaterial < 9.5) { float side = floor(fract(vMaterial)*10.0+0.1); float parity = mod(floor(fract(vMaterial)*20.0+0.1),2.0);\n" +
             " vec3 d = (side < 0.5 || (side > 1.5 && side < 2.5)) ? vec3(0.4784,0.6588,0.8314) : vec3(0.3294,0.4549,0.5804);\n" +
             " vec3 s = (side < 0.5 || (side > 1.5 && side < 2.5)) ? vec3(0.4392,0.3765,0.4941) : vec3(0.2667,0.2431,0.3373);\n" +
             " float v = parity > 0.5 ? 1.06 : 0.94; base = d*v*uDayFactor + s*v*uDuskFactor + vColor.rgb*uNightWeight; }\n" +
