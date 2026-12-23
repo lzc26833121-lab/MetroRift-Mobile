@@ -21,7 +21,7 @@ defect is fixed.
 
 ## v0.2 direction changes
 
-- Walk and vehicle steering use the OpenGL port's screen-right basis `(-cos(yaw), sin(yaw)`.
+- Walk and vehicle steering use the OpenGL port's screen-right basis `(-cos(yaw), sin(yaw))`.
 - Rightward steering applies negative yaw; reverse steering retains its existing inversion.
 - Rightward camera drag decreases camera yaw; vertical camera drag and joystick forward/back mappings are unchanged.
 - Source-level checks only. Device direction tests must be recorded separately; do not infer device success from the source diff.
