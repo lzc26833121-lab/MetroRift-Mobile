@@ -425,7 +425,8 @@ public class MainActivity extends Activity {
     void updateCar(float dt) {
         float yaw = deg2rad(carYaw);
         float fx = (float) Math.sin(yaw), fz = (float) Math.cos(yaw);
-        float rx = (float) Math.cos(yaw), rz = (float) -Math.sin(yaw);
+        // OpenGL screen-right basis; positive steering maps to negative yaw below.
+        float rx = (float) -Math.cos(yaw), rz = (float) Math.sin(yaw);
         float forward = carVx * fx + carVz * fz;
         float lateral = carVx * rx + carVz * rz;
         if (gasHeld) forward += 7.13f * dt;                       // 8200N / 1150kg
