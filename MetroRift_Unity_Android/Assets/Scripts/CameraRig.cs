@@ -13,13 +13,17 @@ public class CameraRig : MonoBehaviour
         Transform target = game.driving ? game.vehicle.transform : game.player;
         if (target == null) return;
         if (!initialized) { yaw = target.eulerAngles.y; initialized = true; }
-        yaw += game.lookX;
+
+        // Touch drag is interpreted as camera-look direction, not camera-position direction.
+        yaw -= game.lookX;
+        pitch -= game.lookY;
         game.lookX = 0f;
+        game.lookY = 0f;
 #if UNITY_EDITOR || UNITY_STANDALONE
         if (Input.touchCount == 0 && Input.GetMouseButton(1))
         {
-            yaw += Input.GetAxis("Mouse X") * 3f;
-            pitch -= Input.GetAxis("Mouse Y") * 2f;
+            yaw -= Input.GetAxis("Mouse X") * 3f;
+            pitch += Input.GetAxis("Mouse Y") * 2f;
         }
 #endif
         pitch = Mathf.Clamp(pitch, 5f, 42f);
