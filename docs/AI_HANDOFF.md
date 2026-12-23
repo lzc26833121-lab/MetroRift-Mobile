@@ -1,91 +1,99 @@
 # MetroRift-Mobile — Multi-AI Collaboration Handoff
 
-> Purpose: keep GPT, Claude, and other AI contributors synchronized. Read this file before changing the project, and update it in the same commit as any meaningful code change.
+> Read this file before editing. This document distinguishes files actually present in GitHub from changes described in chat or supplied in external archives. Never assume a described file exists until you verify it in the checked-out branch.
 
-## Project baseline
+## 1. Verified GitHub repository state
 
-- Project: MetroRift-Mobile, a mobile 3D open-world driving prototype.
-- Engine target: Unity 2022.3 LTS (the uploaded project reports 2022.3.62f1).
-- Target platform: Android.
-- Current source baseline reviewed by GPT: `MetroRift_v3.zip` / `MetroRift_Unity_Android`.
-- Important: source-level review and ZIP inspection do not prove Unity compilation, Android packaging, or real-device behavior. Do not describe any build as verified unless logs or test evidence are attached.
+- Repository: `lzc26833121-lab/MetroRift-Mobile`
+- Branch checked: `main`
+- Unity target stated by project owner: Unity 2022.3 / Android (the precise editor version and project configuration still need confirmation from the actual archive).
+- At the time this document was corrected, the GitHub `main` root contained:
+  - `MetroRift_Unity_Android_Prototype.zip` — 14,369 bytes (14 KB), the only project archive currently in the repository.
+  - `README.md`
+  - `docs/AI_HANDOFF.md`
+- The repository does **not** currently contain an expanded Unity project tree on `main`.
+- In particular, the following files are **not verified as present in the GitHub repository**: `OpenWorldExtras.cs`, `CityVisuals.cs`, `VehicleController.cs`, `Sky.mat`, `Glow.mat`, and `Assets/Resources/Base.mat`.
+- No `fix/playability` branch was visible when the repository branches were checked; only `main` was listed.
 
-## Changes present in the V3 source package (as described in the supplied change notes)
+## 2. Separate change description supplied in chat — NOT verified in main
 
-### Fixes
-- Added `imgui` and `jsonserialize` module entries to `Packages/manifest.json`.
-- Reworked `VehicleController` for code-driven acceleration, braking, reverse, and grip with a low-friction vehicle body.
-- Changed touch controls to track individual fingers, supporting simultaneous throttle and steering; sprint is hold-to-use.
-- Removed duplicate camera-drag handling from `OnGUI`.
-- Added `Assets/Resources/Base.mat` for shared color-based materials.
-- Added kinematic rigidbodies to traffic vehicles.
-- Removed colliders from mission markers.
-- Flattened sidewalk/curb geometry and removed sidewalk colliders to avoid blocking vehicles.
-- Added static batching and removed unnecessary colliders from decorative objects.
-- Restricted pedestrian movement to sidewalk paths.
+The project owner supplied a change note describing a separate V3 / `fix/playability` work set. It reported:
 
-### Gameplay additions
-- `OpenWorldExtras.cs`: 24 collectible coins; collecting a coin adds money.
-- Repeatable timed delivery activity unlocks after the introductory mission.
-- Added a vehicle RESET control.
-- Money and coin progress are persisted through the save system.
+### Reported fixes
+- Add `imgui` and `jsonserialize` module entries to `manifest.json`.
+- Rewrite `VehicleController` for code-controlled acceleration, braking, reverse, and grip with a low-friction body.
+- Track individual touch fingers to allow throttle + steering; make sprint hold-to-use.
+- Remove duplicate camera-drag handling in `OnGUI`.
+- Add `Resources/Base.mat` for shared color materials.
+- Add kinematic rigidbodies to traffic vehicles.
+- Remove colliders from mission markers.
+- Flatten sidewalks and remove sidewalk colliders so curbs do not block vehicles.
+- Use static batching, remove decorative colliders, and keep pedestrians on sidewalks.
 
-### Visual additions
-- `CityVisuals.cs`: procedural sky, shadows, anti-aliasing, glossy materials, building window textures, night-lit windows, roof details, simple human figures, and vehicle details (lights/wheels).
-- Android validation focus: confirm `Sky.mat` and `Glow.mat` render correctly in the Android player and measure frame rate.
+### Reported gameplay additions
+- `OpenWorldExtras.cs`: 24 collectible coins that award money.
+- Repeatable timed delivery activity after the opening mission.
+- Vehicle RESET button.
+- Persist money and coin progress.
 
-## GPT's first follow-up review / V3.1 work
+### Reported visual additions
+- `CityVisuals.cs`: procedural sky, soft shadows, anti-aliasing, glossy materials, building windows with night lighting, roof details, simple human models, and vehicle details.
+- Explicit Android checks requested for `Sky.mat` / `Glow.mat` and frame rate.
 
-The uploaded V3 package was inspected. GPT's first follow-up pass reported these source changes in its V3.1 archive:
-- Removed redundant child colliders from the player vehicle's decorative body/roof/wheel parts, leaving collision handling to the intended root collider.
-- Adjusted vehicle center of mass.
-- Tuned braking/reverse and speed-dependent steering behavior.
-- Removed unnecessary colliders from decorative city objects such as trees and streetlights.
-- Added a short grounded-state grace period to reduce unstable ground detection for the player.
+**Status:** These are owner-supplied change notes only. They are not evidence that these files or changes exist in the current GitHub `main` branch. Do not claim they are integrated until the actual source archive/branch is obtained and inspected.
 
-**Verification status:** GPT did not have Unity Editor available. These changes were not confirmed by Unity compilation, Android build, or physical-device testing. Treat them as unverified until a contributor supplies build logs and test results. Before integrating them, compare the actual branch diff/archive; this handoff records the reported work, not proof that those changes are already present in this repository.
+## 3. GPT follow-up work previously reported in chat — NOT in verified repository baseline
 
-## Known review points / open risks
+A prior assistant message claimed to have produced a `MetroRift_v3_improved.zip` with vehicle collider cleanup, center-of-mass and steering/braking adjustments, removal of decorative city colliders, and a grounded-state grace period.
 
-1. **Vehicle collider consistency:** inspect every collider in the player vehicle hierarchy. Confirm only intended colliders remain, and that collision geometry still matches the visible vehicle. Check friction/material settings on every collider that remains.
-2. **Vehicle dynamics:** test acceleration, braking, reverse, steering at low/high speed, slopes, collisions, and reset while moving.
-3. **Multi-touch:** test throttle + steering simultaneously, button transitions, finger cancellation, pause/resume, and touch zones on multiple aspect ratios.
-4. **Camera input:** ensure camera orbit does not compete with movement or UI touches.
-5. **Android materials/shaders:** verify `Sky.mat`, `Glow.mat`, emission/window lighting, and fallback behavior on the actual Android graphics API.
-6. **Performance:** profile CPU/GPU and frame pacing on a representative Android device; static batching and removed colliders alone do not establish good performance.
-7. **Save compatibility:** test fresh save, reload, coin collection persistence, money persistence, and corrupted/missing save handling.
-8. **Delivery loop:** test unlock timing, timeout, reward, destination selection, and behavior when exiting the vehicle or pausing.
+That archive was generated in the chat workflow; it was **not shown to be committed to this GitHub repository**. Its contents have not been independently verified against `main`. Do not assume those changes are in the repository.
 
-## Collaboration rules for all AI contributors
+## 4. Immediate integration workflow
 
-- Read this file and the relevant source files before editing.
-- Do not overwrite another contributor's work blindly. Inspect the current branch and diff first.
-- Make focused changes; avoid broad rewrites unless the task explicitly requires them.
-- Do not invent test results. Mark each item as **implemented**, **source-reviewed**, **Unity-compiled**, **Android-built**, or **device-tested**.
-- Preserve existing project architecture and Unity 2022.3 compatibility unless a migration is explicitly agreed.
-- Do not add large assets or dependencies without explaining size, license, Android impact, and why they are needed.
-- Keep `Packages/manifest.json` and its lock file consistent when changing dependencies.
-- Never commit signing keys, passwords, API tokens, private user data, or local machine secrets.
-- Do not overwrite `db.json` or `firmware.json` if they appear in adjacent tooling workflows; they are outside this game's project scope.
-- After each task, update the change log below with exact files, behavior changed, tests run, and remaining risks.
-- Prefer separate feature/fix branches and pull requests. Merge only after reviewing the diff and checking for conflicts.
+1. Obtain the actual V3 source archive or the branch containing the V3 changes.
+2. Inspect its complete file tree and compare it with the 14 KB prototype archive currently on `main`.
+3. Identify the real Unity project root (look for `Assets/`, `Packages/manifest.json`, and `ProjectSettings/`).
+4. Only then document exact source files and merge or upload the intended version.
+5. Keep the prototype archive intact until the replacement project is verified and the owner approves replacing it.
+6. Do not claim compilation, Android packaging, or device testing without logs/evidence.
 
-## Change log
+## 5. Review checklist after source is available
 
-### 2026-12-23 — GPT handoff record
-- Added this collaboration handoff document.
-- Recorded the V3 change-note summary and GPT's reported V3.1 follow-up review.
+- Vehicle collider hierarchy and friction materials; acceleration, braking, reverse, steering, slopes, collision, and reset.
+- Multi-touch throttle + steering, finger cancellation, pause/resume, and varied screen aspect ratios.
+- Camera drag versus UI touch ownership.
+- Android shader/material behavior for sky, glow/emission, and night windows.
+- CPU/GPU frame time and frame pacing on a representative Android device.
+- Save/load compatibility for money and collectibles.
+- Delivery mission unlock, timeout, reward, pause, and restart behavior.
+- Unity compilation using the exact editor version recorded in the project.
+
+## 6. Collaboration rules
+
+- Read this file and inspect the actual checked-out branch before editing.
+- Distinguish **present in repository**, **provided externally**, **described but not inspected**, and **implemented by this contributor**.
+- Never invent paths, files, build results, or test results.
+- Make focused changes and inspect diffs before overwriting another contributor's work.
+- Preserve Unity version and project architecture unless a migration is agreed.
+- Keep package manifest and lock file consistent.
+- Never commit signing keys, passwords, tokens, or private data.
+- Use feature branches and pull requests for substantial changes.
+- Update this document with exact files, commit/branch, validation evidence, and remaining risks.
+
+## 7. Change log
+
+### 2026-12-23 — GPT correction
+- Corrected the previous handoff, which incorrectly described chat-provided V3 change notes as if they were code already present in GitHub.
+- Recorded the verified `main` root: 14,369-byte prototype ZIP, `README.md`, and this document.
+- Marked the V3 feature list and previously reported GPT follow-up archive as external/unverified, not integrated into `main`.
 - No Unity compile, Android build, or device test is claimed.
-- Repository branch observed before this file was added: `main`. The previously mentioned `fix/playability` branch was not present at that time.
 
-## Required report format for the next AI
-
-For every contribution, append a dated entry containing:
+### Required entry format for future contributors
 
 - **Contributor / branch / commit:**
 - **Goal:**
-- **Files changed:**
+- **Files changed (exact repository paths):**
 - **Implementation details:**
-- **Validation performed:** (include exact Unity version, build target, device/API, logs, and result where available)
+- **Validation performed:** exact Unity version, build target, device/API, logs, and result.
 - **Not tested:**
 - **Known risks / follow-up:**
