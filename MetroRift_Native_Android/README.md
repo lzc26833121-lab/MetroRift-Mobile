@@ -1,8 +1,9 @@
 # MetroRift Native Android Port
 
 Native Android Java + OpenGL ES 2.0 port of the Unity prototype gameplay.
-This source produced `MetroRift-v0.1.apk` (package `com.metrorift.mobile`,
-versionName 0.1 / versionCode 1, minSdk 26, landscape).
+This source was used for `MetroRift-v0.1.apk` (package `com.metrorift.mobile`,
+versionName 0.1 / versionCode 1, minSdk 26, landscape). The direction-corrected
+source targets `MetroRift-v0.2.apk` (versionName 0.2 / versionCode 2).
 
 ## Known defect in v0.1 (fix required for v0.2)
 
@@ -17,6 +18,13 @@ without converting coordinate handedness. With
 Fix walking, vehicle steering, and camera drag consistently, increment the
 version, rebuild, and device-test all direction inputs before claiming the
 defect is fixed.
+
+## v0.2 direction changes
+
+- Walk and vehicle steering use the OpenGL port's screen-right basis `(-cos(yaw), sin(yaw)`.
+- Rightward steering applies negative yaw; reverse steering retains its existing inversion.
+- Rightward camera drag decreases camera yaw; vertical camera drag and joystick forward/back mappings are unchanged.
+- Source-level checks only. Device direction tests must be recorded separately; do not infer device success from the source diff.
 
 ## Build
 
@@ -33,6 +41,6 @@ export KEY_PASSWORD='...'
 
 The signing keystore is intentionally not stored in this repository.
 Building with a different keystore produces an APK that cannot upgrade an
-install signed with the original v0.1 key; uninstall first in that case.
+install signed with the original v0.1 key; uninstall v0.1 first in that case; Android will reject an update signed by a different key.
 The original launcher icon is also not included in this source drop; the
 manifest currently uses the Android default app icon.
