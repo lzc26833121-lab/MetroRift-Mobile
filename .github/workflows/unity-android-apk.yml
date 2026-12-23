@@ -18,7 +18,7 @@ jobs:
       - name: Check Unity license secret
         shell: bash
         env:
-          UNITY_LICENSE: \${{ secrets.UNITY_LICENSE }}
+          UNITY_LICENSE: ${{ secrets.UNITY_LICENSE }}
         run: |
           if [ -z "$UNITY_LICENSE" ]; then
             echo "::error::UNITY_LICENSE is not configured. Add a Unity .ulf license file as the repository Actions secret UNITY_LICENSE; see docs/UNITY_ANDROID_BUILD.md."
@@ -33,7 +33,7 @@ jobs:
       - name: Build Android APK
         uses: game-ci/unity-builder@v4
         env:
-          UNITY_LICENSE: \${{ secrets.UNITY_LICENSE }}
+          UNITY_LICENSE: ${{ secrets.UNITY_LICENSE }}
         with:
           projectPath: MetroRift_Unity_Android
           unityVersion: 2022.3.62f1
