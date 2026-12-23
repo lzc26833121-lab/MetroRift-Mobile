@@ -795,6 +795,7 @@ public class MainActivity extends Activity {
             " else if(vMaterial > 5.5 && vMaterial < 6.5) base = uSidewalk * vColor.rgb;\n" +
             " else if(vMaterial > 6.5 && vMaterial < 7.5) base = uGround * vColor.rgb;\n" +
             " else if(vMaterial > 7.5 && vMaterial < 8.5) base = mix(vec3(0.0863,0.1176,0.2039), vColor.rgb, uNightFactor);\n" +
+            " else if(vMaterial > 8.5 && vMaterial < 9.5) base = vColor.rgb * vColor.a;\n" +
             " float f = clamp((vDepth - uFogNear) / max(1.0, uFogFar - uFogNear), 0.0, 1.0);\n" +
             " vec3 c = mix(base * uLight, uFogColor, f); gl_FragColor = vec4(c, vColor.a); }";
         final String SKY_VERT =
@@ -902,12 +903,8 @@ public class MainActivity extends Activity {
         }
 
         void applyPalette(float[] w) {
-            float[] top = blendRgb(0x4E92E0, 0x524878, 0x0C122A, w);
-            float[] horizon = blendRgb(0xB0D4F0, 0xEE804E, 0x24264A, w);
             float[] fog = blendRgb(0xB0D4F0, 0xD67A56, 0x202244, w);
             uniformColor(uFogColor, fog);
-            uniformColor(uSkyTop, top);
-            uniformColor(uSkyHorizon, horizon);
             int[] day = {0x708496, 0xA69782, 0x84685D, 0x486570};
             int[] dusk = {0x917368, 0xB1846C, 0xA56954, 0x706364};
             int[] night = {0x2A374E, 0x484349, 0x433137, 0x1E3944};
@@ -934,9 +931,10 @@ public class MainActivity extends Activity {
             float nightLightFactor = clamp(weights[2] + weights[1] * 0.38f, 0f, 1f);
             GLES20.glClearColor(0f, 0f, 0f, 1f);
             GLES20.glClear(GLES20.GL_COLOR_BUFFER_BIT | GLES20.GL_DEPTH_BUFFER_BIT);
-            applyPalette(weights);
             drawSky(blendRgb(0x4E92E0, 0x524878, 0x0C122A, weights),
                     blendRgb(0xB0D4F0, 0xEE804E, 0x24264A, weights));
+            GLES20.glUseProgram(program);
+            applyPalette(weights);
 
             float tx = driving ? carX : playerX;
             float tz = driving ? carZ : playerZ;
@@ -945,7 +943,6 @@ public class MainActivity extends Activity {
             Matrix.setLookAtM(view, 0, camX, camY, camZ, tx, ty, tz, 0f, 1f, 0f);
             Matrix.multiplyMM(mvp, 0, proj, 0, view, 0);
 
-            GLES20.glUseProgram(program);
             GLES20.glUniformMatrix4fv(uMVP, 1, false, mvp, 0);
             GLES20.glUniformMatrix4fv(uView, 1, false, view, 0);
             GLES20.glDisable(GLES20.GL_BLEND);
