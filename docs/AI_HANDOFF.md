@@ -161,3 +161,27 @@ That archive was generated in the chat workflow; it was **not shown to be commit
 - **Signing:** original v0.1 keystore is not present in the repository. A new signing key would require uninstalling v0.1 before installing v0.2; uninstalling may remove local app data.
 - **Direction tests:** source-level mapping reviewed; all physical device tests remain **NOT TESTED**. See `docs/NATIVE_DIRECTION_V02_HANDOFF.md` for the itemized matrix.
 - **Status:** source correction only; build, install, and real-device acceptance remain outstanding. Do not describe v0.2 as a tested APK.
+### 2026-12-24 — Grok, Unity V3 delivery and 24 coins
+
+- **Contributor / branch / commit:** Grok / `feat/v3-delivery-coins` / commit message `Add repeatable timed delivery and 16 more coins`
+- **Goal:** First Unity V3 gameplay slice on top of `main` after PR #2. Intro mission unchanged. After it completes, a repeatable timed delivery unlocks. Coins grow from 8 to 24 without moving ids 0-7.
+- **Files changed (exact repository paths):**
+  - `MetroRift_Unity_Android/Assets/Scripts/MissionDirector.cs`
+  - `MetroRift_Unity_Android/Assets/Scripts/LocalSaveSystem.cs`
+  - `MetroRift_Unity_Android/Assets/Scripts/MetroRiftBootstrap.cs` (coin table and minimap marker only)
+  - `docs/AI_HANDOFF.md`
+- **Not changed:** `MetroRift_Native_Android/` (not in this repo), vehicle physics, traffic, pedestrians, camera, and input/direction signs. `CoinPickup.cs` still uses the existing bitmask and $25.
+- **Implementation details:** Status **implemented / source-reviewed**.
+  - `MissionState` keeps `ReachVehicle=0`, `DriveToCheckpoint=1`, `Complete=2`. Appended `DeliveryActive=3` and `DeliveryFailed=4`. `RestoreState` clamps to 0..4. Old saves of 0..2 still mean the intro.
+  - Save key stays `metrorift_local_save_v2`. New fields are appended: `deliveryTimeLeft`, `deliveryDestIndex`, `deliveryOfferDistance`. JsonUtility leaves missing fields at 0, so an old save does not throw.
+  - Delivery flow: intro complete or a failed order shows `ACCEPT`. Accept picks a road/sidewalk drop at least 28 m away when possible. Limit is `clamp(distance/8 + 22, 28, 100)` seconds. Success requires driving and the car within 6.5 m of the beacon. Payout is `round(50 + distance*2 + timeLeft*5)`. Timeout sets `DeliveryFailed` and the order can be accepted again. `Update` returns while `Time.timeScale <= 0`, so pause stops the clock. HUD uses the existing `mission.Objective` line. Minimap uses `D` for an active beacon and `X` for the intro checkpoint.
+  - Coin ids 0-7 keep their previous positions. Ids 8-23 are new, still $25, still `coinsCollected` bits. 24 bits fit in the existing `int`.
+- **Validation performed:** Read against `main` at `84a9ef5`. No Unity Editor. Not Unity-compiled, not Android-built, not device-tested.
+- **Not tested:** Play Mode intro then delivery, pause freezing the timer, payout numbers, reload mid-delivery, old save upgrade, coin ids 8-23 actually spawning outside buildings.
+- **Known risks / follow-up:** Beacon uses `Shader.Find("Standard")`, which can be null on Android. The accept button is IMGUI at (18, 52) and may overlap a long objective line. Delivery drops are a fixed list, not a navmesh. Do not merge until the lead reviews.
+
+### 2026-12-24 — Native v0.2 device acceptance (lead)
+
+- Lead built `MetroRift-v0.2.apk` from `fix/native-direction-v02` with the original v0.1 signing key (29,075 bytes, SHA256 f4761d552593dfea16b7d0f01f99a95626b45343ddc36e54d6a57a82b04cdaa8, same certificate, in-place upgrade).
+- Owner device-tested on OPPO Find X8 Ultra and reported v0.2 OK (walking/driving/camera directions). PR #3 and PR #4 merged on that basis.
+- Launcher icon is still the Android default in the repo drop; original icon not yet committed.
