@@ -185,3 +185,21 @@ That archive was generated in the chat workflow; it was **not shown to be commit
 - Lead built `MetroRift-v0.2.apk` from `fix/native-direction-v02` with the original v0.1 signing key (29,075 bytes, SHA256 f4761d552593dfea16b7d0f01f99a95626b45343ddc36e54d6a57a82b04cdaa8, same certificate, in-place upgrade).
 - Owner device-tested on OPPO Find X8 Ultra and reported v0.2 OK (walking/driving/camera directions). PR #3 and PR #4 merged on that basis.
 - Launcher icon is still the Android default in the repo drop; original icon not yet committed.
+
+
+### 2026-12-24 — ChatGPT, native OpenGL visual pass v0.3 (feature branch; awaiting owner review)
+
+- **Contributor / branch / base:** ChatGPT / `feat/native-v03-visuals` / `main` at `86ee940365799e56d53ac4488cc1a7e5f1c70249`.
+- **Scope:** Native renderer visual pass only. No direction transforms, touch/joystick input, vehicle dynamics, mission, coin, SharedPreferences or save/load logic was intentionally changed.
+- **Files changed:**
+  - `MetroRift_Native_Android/src/com/metrorift/mobile/MainActivity.java`: shader material IDs and uniform palette groups; fullscreen gradient sky face; 180-second smoothstep day/dusk/night palette blend; fog range/color transitions; building material palette and directional face shading; deterministic facade windows; roof antennas at the adjusted 22m threshold; additive crossed lamp cones and ground glow pools.
+  - `MetroRift_Native_Android/build.sh`: default versionName 0.3 / versionCode 3.
+  - `MetroRift_Native_Android/README.md`: v0.3 visual pass and validation notes.
+  - `MetroRift_Native_Android/V03_VISUAL_HANDOFF.md`: shader encoding, palette values, geometry specs, design choices and test limitations.
+- **Shader encoding:** Vertex records expanded from 7 to 8 floats: position(3), RGBA(4), material ID(1). IDs 1–4 select building palette uniforms; 5 asphalt; 6 sidewalk; 7 ground; 8 windows; 9 additive glow; 0 preserves existing baked-color geometry. The main fragment shader applies uniform palette colors and per-fragment lower-storey attenuation. The sky uses a separate camera-facing fullscreen quad and dedicated gradient shader.
+- **Palette details:** 180-second cycle with smoothstep day→dusk→night→day transitions. Night values: sky top (12,18,42), horizon (36,38,74), fog (32,34,68), asphalt (34,38,48), sidewalk (72,76,92). Day top (78,146,224), horizon/fog (176,212,240). Dusk horizon (238,128,78), fog (214,122,86). Fog ranges day 55–210m, dusk 45–185m, night 35–155m.
+- **Building/window details:** Face multipliers top ×1.12, +Z ×1.00, +X ×0.86, -X ×0.82, -Z ×0.72; fragment shader applies ×0.88 below 3.6m. Windows: 3.2m floor spacing, 3.0m column spacing, 1.40×1.75m, 0.04m protrusion. Deterministic hash chooses 36% lit for buildings ≥22m and 28% otherwise; lit colors 50% amber / 30% warm yellow / 20% cyan-white; unlit night glass RGB (22,30,52). Generated heights are 7–25m, so antenna threshold was lowered from the unavailable ≥28m to ≥22m.
+- **Lamp glow:** Crossed additive cones plus ground pools reuse existing lamp locations; glow is disabled in day and fades with `nightLightFactor = night + 0.38 × dusk`.
+- **Static validation:** Source-level assertions passed for eight-float stride/offsets, material/shader groups, exact supplied palette values, 180-second smoothstep cycle, fog ranges, building factors, window dimensions/spacing/probabilities/hash stability, additive glow and unchanged direction/input/vehicle/save code paths.
+- **Build / device status:** APK not built in this workflow. No GLES 2.0 shader compile/link on device, real-device appearance, frame rate, GPU overdraw, thermal or memory measurements are claimed. Owner/product acceptance is outstanding.
+- **Status:** Source implementation submitted for owner review only. Do not merge or claim runtime acceptance until the owner reviews the PR and tests the APK.
