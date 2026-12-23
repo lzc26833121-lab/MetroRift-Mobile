@@ -63,6 +63,7 @@ public class MainActivity extends Activity {
     static class Building { float x, z, w, h; }
     final ArrayList<Building> buildings = new ArrayList<Building>();
     final FloatList staticVerts = new FloatList();
+    final FloatList lampGlowVerts = new FloatList();
 
     static class Traffic { float x, z, dir, speed, phase; int color; }
     final Traffic[] traffic = new Traffic[5];
@@ -267,7 +268,8 @@ public class MainActivity extends Activity {
     }
 
     FloatList buildLampGlow(float factor) {
-        FloatList glow = new FloatList();
+        FloatList glow = lampGlowVerts;
+        glow.clear();
         if (factor <= 0.005f) return glow;
         for (int z = -90; z <= 90; z += 30) {
             addLampGlow(glow, -11f, z, factor);
@@ -796,13 +798,12 @@ public class MainActivity extends Activity {
         final int[] uBuilding = new int[4];
         int staticVbo, dynamicVbo, staticCount;
         int skyProgram, skyVbo, skyPosition, uSkyTop, uSkyHorizon;
-        int glowVbo;
         float aspect = 1.7f;
         long lastNs = 0;
         final float[] proj = new float[16];
         final float[] view = new float[16];
         final float[] mvp = new float[16];
-        FloatBuffer dynBuf;
+        FloatBuffer dynBuf, glowBuf;
 
         final String VERT =
             "attribute vec3 aPos; attribute vec4 aColor; attribute float aMaterial;\n" +
@@ -902,6 +903,8 @@ public class MainActivity extends Activity {
             GLES20.glBufferData(GLES20.GL_ARRAY_BUFFER, staticVerts.n * 4, sb, GLES20.GL_STATIC_DRAW);
             staticCount = staticVerts.n / 8;
             dynBuf = ByteBuffer.allocateDirect(1 << 20)
+                    .order(ByteOrder.nativeOrder()).asFloatBuffer();
+            glowBuf = ByteBuffer.allocateDirect(1 << 18)
                     .order(ByteOrder.nativeOrder()).asFloatBuffer();
             float[] sky = {-1f,-1f, 1f,-1f, -1f,1f, -1f,1f, 1f,-1f, 1f,1f};
             FloatBuffer skyBuf = ByteBuffer.allocateDirect(sky.length * 4)
@@ -1006,8 +1009,7 @@ public class MainActivity extends Activity {
 
             FloatList glow = buildLampGlow(nightLightFactor);
             if (glow.n > 0) {
-                FloatBuffer glowBuf = ByteBuffer.allocateDirect(glow.n * 4)
-                        .order(ByteOrder.nativeOrder()).asFloatBuffer();
+                glowBuf.clear();
                 glowBuf.put(glow.a, 0, glow.n).position(0);
                 GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, dynamicVbo);
                 GLES20.glBufferData(GLES20.GL_ARRAY_BUFFER, glow.n * 4, glowBuf, GLES20.GL_DYNAMIC_DRAW);
