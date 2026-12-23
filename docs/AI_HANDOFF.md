@@ -6,14 +6,15 @@
 
 - Repository: `lzc26833121-lab/MetroRift-Mobile`
 - Branch checked: `main`
-- Unity target stated by project owner: Unity 2022.3 / Android (the precise editor version and project configuration still need confirmation from the actual archive).
-- At the time this document was corrected, the GitHub `main` root contained:
-  - `MetroRift_Unity_Android_Prototype.zip` — 14,369 bytes (14 KB), the only project archive currently in the repository.
-  - `README.md`
-  - `docs/AI_HANDOFF.md`
-- The repository does **not** currently contain an expanded Unity project tree on `main`.
-- In particular, the following files are **not verified as present in the GitHub repository**: `OpenWorldExtras.cs`, `CityVisuals.cs`, `VehicleController.cs`, `Sky.mat`, `Glow.mat`, and `Assets/Resources/Base.mat`.
-- No `fix/playability` branch was visible when the repository branches were checked; only `main` was listed.
+- Unity target stated by the archive: Unity 2022.3.62f1 / Android. That version string is in `MetroRift_Unity_Android/ProjectSettings/ProjectVersion.txt`. It has not been confirmed by opening the project in Unity Editor.
+- Before 2026-12-24, `main` contained only `MetroRift_Unity_Android_Prototype.zip` (14,369 bytes), `README.md`, and this document. There was no expanded Unity tree.
+- After the 2026-12-24 Grok commit, `main` contains both:
+  - `MetroRift_Unity_Android_Prototype.zip` — original 14,369-byte snapshot, kept unchanged.
+  - `MetroRift_Unity_Android/` — that same snapshot unpacked, then edited in source. This is the tree to open in Unity.
+  - `README.md`, `.gitignore`, `docs/AI_HANDOFF.md`
+- `MetroRift_Unity_Android/Assets/Scripts/VehicleController.cs` is the small prototype script after this commit. It is **not** the external V3 controller.
+- These paths are still **not** in the repository: `OpenWorldExtras.cs`, `CityVisuals.cs`, `Sky.mat`, `Glow.mat`, `Assets/Resources/Base.mat`.
+- No `fix/playability` branch was present when the remote was checked. Grok's edit is the commit described in the change log below, not that missing branch.
 
 ## 2. Separate change description supplied in chat — NOT verified in main
 
@@ -54,7 +55,7 @@ That archive was generated in the chat workflow; it was **not shown to be commit
 2. Inspect its complete file tree and compare it with the 14 KB prototype archive currently on `main`.
 3. Identify the real Unity project root (look for `Assets/`, `Packages/manifest.json`, and `ProjectSettings/`).
 4. Only then document exact source files and merge or upload the intended version.
-5. Keep the prototype archive intact until the replacement project is verified and the owner approves replacing it.
+5. Keep `MetroRift_Unity_Android_Prototype.zip` until the owner approves deleting it. The unpacked folder does not replace that archive.
 6. Do not claim compilation, Android packaging, or device testing without logs/evidence.
 
 ## 5. Review checklist after source is available
@@ -87,6 +88,31 @@ That archive was generated in the chat workflow; it was **not shown to be commit
 - Recorded the verified `main` root: 14,369-byte prototype ZIP, `README.md`, and this document.
 - Marked the V3 feature list and previously reported GPT follow-up archive as external/unverified, not integrated into `main`.
 - No Unity compile, Android build, or device test is claimed.
+
+### 2026-12-24 — Grok, prototype playability pass
+
+- **Contributor / branch / commit:** Grok / `main` / commit message `Add edited prototype tree without removing the original zip`
+- **Goal:** Edit the prototype that is actually inside the 14 KB zip. Do not treat the external V3 notes as repository code. Leave the zip in place.
+- **Files changed (exact repository paths):**
+  - Added `MetroRift_Unity_Android/` (scene, `Packages/manifest.json`, `ProjectSettings`, and scripts unpacked from the zip, then edited)
+  - Added `.gitignore`
+  - Updated `README.md`
+  - Updated `docs/AI_HANDOFF.md`
+  - Not deleted: `MetroRift_Unity_Android_Prototype.zip`
+  - New script: `MetroRift_Unity_Android/Assets/Scripts/CoinPickup.cs`
+  - Edited scripts: `MetroRiftBootstrap.cs`, `VehicleController.cs`, `ThirdPersonController.cs`, `CameraRig.cs`, `TrafficVehicleAI.cs`, `PedestrianAI.cs`, `MissionDirector.cs`, `LocalSaveSystem.cs`
+  - `DayNightCycle.cs` was unpacked and not logically changed
+- **Implementation details:** Status **implemented / source-reviewed**.
+  - Player car keeps one root `BoxCollider`. Body, roof, and wheel colliders are removed. Center of mass is lowered. Continuous collision detection is on.
+  - Brake while forward speed is above 0.8 m/s; reverse force only below that. Steering fades in from 0.6 m/s and drops between 8 and 22 m/s. Reverse yaw is flipped. Planar speed cap is 22 m/s.
+  - Lane marks, crosswalks, sidewalks, window bands, trees, lamps, and the mission marker no longer collide. Buildings and roads still do.
+  - Traffic uses a kinematic rigidbody and `MovePosition`. Pedestrians have no collider and stay on one sidewalk axis.
+  - On-foot grounded state expires 0.12 s after the last ground contact, so a landing no longer enables infinite jumps.
+  - Editor keyboard no longer overwrites a live touch stick with a zero axis. Mouse look is skipped while `Input.touchCount > 0`. Sprint is hold. Pause clears throttle and move. `E` enters/exits, `R` or the RESET button resets the car onto the road and clears velocity.
+  - Exit tries four offsets. Eight coins at $25 are saved with `money`, a `coinsCollected` bitmask, and `driving` on the existing PlayerPrefs key `metrorift_local_save_v2`.
+- **Validation performed:** Diffed against the zip bytes on `main` at `6a57851`. No Unity Editor in this environment. Not Unity-compiled, not Android-built, not device-tested.
+- **Not tested:** Play Mode, building collisions, device multi-touch, upgrading a real old save, coin triggers, `Shader.Find("Standard")` on Android, frame rate.
+- **Known risks / follow-up:** Pitch and roll are frozen, so slopes are unknown. Sidewalks are visual only. The external V3 delivery loop, 24-coin layout, and `CityVisuals` are still absent. Do not paste an unseen zip over `MetroRift_Unity_Android/`.
 
 ### Required entry format for future contributors
 
