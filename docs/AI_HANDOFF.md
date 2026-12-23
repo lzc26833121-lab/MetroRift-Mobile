@@ -212,7 +212,7 @@ That archive was generated in the chat workflow; it was **not shown to be commit
 
 ### 2026-12-24 — ChatGPT, native OpenGL visual pass v0.3 (feature branch; awaiting owner review)
 
-- **Contributor / branch / base:** ChatGPT / `feat/native-v03-visuals` / requested base `main` at `86ee940365799e56d53ac4488cc1a7e5f1c70249`. Main subsequently gained two documentation-only commits; the feature branch remains based on the requested SHA.
+- **Contributor / branch / base:** ChatGPT / `feat/native-v03-visuals` / requested base `main` at `86ee940365799e56d53ac4488cc1a7e5f1c70249`. Main subsequently gained six commits (Unity project changes and project-team documentation); those latest main changes were incorporated into the feature branch without editing or reverting their Unity files.
 - **Scope:** Native renderer visuals, build version and docs only. No direction transforms, input/touch, vehicle dynamics, mission, coin, SharedPreferences or save/load logic was intentionally changed.
 - **Files changed:**
   - `MetroRift_Native_Android/src/com/metrorift/mobile/MainActivity.java`
