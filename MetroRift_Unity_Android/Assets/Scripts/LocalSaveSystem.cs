@@ -9,6 +9,9 @@ public class MetroRiftSaveData
     public int money;
     public int coinsCollected;
     public bool driving;
+    public float deliveryTimeLeft;
+    public int deliveryDestIndex;
+    public float deliveryOfferDistance;
 }
 
 public class LocalSaveSystem : MonoBehaviour
@@ -30,7 +33,11 @@ public class LocalSaveSystem : MonoBehaviour
             game.vehicle.transform.rotation = Quaternion.Euler(0, data.carYaw, 0);
             game.money = Mathf.Max(0, data.money);
             game.coinsCollected = data.coinsCollected;
-            if (game.mission != null) game.mission.RestoreState(Mathf.Clamp(data.missionState, 0, 2));
+            if (game.mission != null)
+            {
+                game.mission.RestoreState(data.missionState);
+                game.mission.RestoreDelivery(data.deliveryTimeLeft, data.deliveryDestIndex, data.deliveryOfferDistance);
+            }
             if (data.driving)
             {
                 game.driving = true;
@@ -52,7 +59,10 @@ public class LocalSaveSystem : MonoBehaviour
             missionState = game.mission == null ? 0 : (int)game.mission.state,
             money = game.money,
             coinsCollected = game.coinsCollected,
-            driving = game.driving
+            driving = game.driving,
+            deliveryTimeLeft = game.mission == null ? 0f : game.mission.SavedTimeLeft,
+            deliveryDestIndex = game.mission == null ? 0 : game.mission.SavedDestIndex,
+            deliveryOfferDistance = game.mission == null ? 0f : game.mission.SavedOfferDistance
         };
         PlayerPrefs.SetString(SaveKey, JsonUtility.ToJson(data));
         PlayerPrefs.Save();

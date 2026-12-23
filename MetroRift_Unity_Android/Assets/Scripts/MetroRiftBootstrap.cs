@@ -236,7 +236,23 @@ public class MetroRiftBootstrap : MonoBehaviour
             new Vector3(20f, 1.05f, -36f),
             new Vector3(-22f, 1.05f, 55f),
             new Vector3(8f, 1.05f, -48f),
-            new Vector3(-8f, 1.05f, 68f)
+            new Vector3(-8f, 1.05f, 68f),
+            new Vector3(0f, 1.05f, 36f),
+            new Vector3(0f, 1.05f, -24f),
+            new Vector3(0f, 1.05f, 56f),
+            new Vector3(0f, 1.05f, -56f),
+            new Vector3(3.2f, 1.05f, 88f),
+            new Vector3(-3.2f, 1.05f, -88f),
+            new Vector3(32f, 1.05f, 0f),
+            new Vector3(-32f, 1.05f, 0f),
+            new Vector3(48f, 1.05f, 3f),
+            new Vector3(-48f, 1.05f, -3f),
+            new Vector3(72f, 1.05f, 0f),
+            new Vector3(-72f, 1.05f, 0f),
+            new Vector3(9.2f, 1.05f, 24f),
+            new Vector3(-9.2f, 1.05f, -44f),
+            new Vector3(9.2f, 1.05f, -72f),
+            new Vector3(-9.2f, 1.05f, 84f)
         };
         for (int i = 0; i < spots.Length; i++)
         {
@@ -436,8 +452,8 @@ public class MetroRiftBootstrap : MonoBehaviour
         Vector3 focus = driving && vehicle != null ? vehicle.transform.position : player.position;
         DrawMapDot(center, focus, inner, "P");
         if (vehicle != null) DrawMapDot(center, vehicle.transform.position, inner, "C");
-        if (mission != null && mission.state != MissionDirector.MissionState.Complete)
-            DrawMapDot(center, new Vector3(0f, 0f, 72f), inner, "X");
+        if (mission != null && mission.TryGetMapMarker(out Vector3 marker))
+            DrawMapDot(center, marker, inner, mission.state == MissionDirector.MissionState.DeliveryActive ? "D" : "X");
     }
 
     void DrawMapDot(Vector2 center, Vector3 world, float mapSize, string mark)
