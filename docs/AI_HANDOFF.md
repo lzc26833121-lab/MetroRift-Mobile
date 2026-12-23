@@ -147,6 +147,20 @@ That archive was generated in the chat workflow; it was **not shown to be commit
 - **Native OpenGL port:** The owner supplied the target relation `forward = (sin yaw, cos yaw)` and screen-right `(-cos yaw, sin yaw)`. The native source is not present in this repository, so the native walk, vehicle, and camera coordinate transforms remain unmodified and unresolved. The native source project (or its repository/branch) and the current APK are required to implement that port-side correction and produce a version-incremented installable APK.
 - **Status:** Unity source sign correction submitted for review on this feature branch only. Native OpenGL fix, Unity build, APK, and all runtime/device acceptance tests remain outstanding. Do not mark the整改单 as passed until owner retest succeeds.
 
+
+### 2026-12-24 — Native OpenGL direction correction v0.2 (feature branch)
+
+- **Source baseline:** PR #3 branch `add/native-port-source`; working branch `fix/native-direction-v02`. PR #3 is the source branch for this work; this change set is based on it.
+- **Files changed:**
+  - `MetroRift_Native_Android/src/com/metrorift/mobile/MainActivity.java`: corrected native walking and vehicle lateral basis to screen-right `(-cos(yaw), sin(yaw))`; inverted forward steering yaw sign to match that basis while preserving reverse steering inversion; changed rightward camera drag to decrease camera yaw. Forward/back and vertical camera drag mappings are unchanged. HUD label updated to v0.2.
+  - `MetroRift_Native_Android/build.sh`: default versionName 0.2 and versionCode 2.
+  - `MetroRift_Native_Android/README.md`: documents the v0.2 coordinate correction and different-key installation behavior.
+  - `docs/NATIVE_DIRECTION_V02_HANDOFF.md`: detailed source-level direction matrix and build/device-test status.
+- **Static validation:** reviewed the XZ basis and sign chain. For `F=(sin(yaw), cos(yaw))`, `R=(-cos(yaw), sin(yaw))`; walking and car lateral projection/reconstruction now use R. Positive steering applies negative yaw; the existing reverse inversion remains. Rightward drag subtracts camera yaw. `joyY`, forward/back acceleration, and vertical drag signs were not changed.
+- **Build environment:** JDK 21 and `javac` are present, but Android SDK is absent: no `ANDROID_SDK_ROOT`, platform `android.jar`, `aapt2`, or `d8`. Outbound network access from the build container is unavailable. No APK was generated; APK size and SHA256 are unavailable.
+- **Signing:** original v0.1 keystore is not present in the repository. A new signing key would require uninstalling v0.1 before installing v0.2; uninstalling may remove local app data.
+- **Direction tests:** source-level mapping reviewed; all physical device tests remain **NOT TESTED**. See `docs/NATIVE_DIRECTION_V02_HANDOFF.md` for the itemized matrix.
+- **Status:** source correction only; build, install, and real-device acceptance remain outstanding. Do not describe v0.2 as a tested APK.
 ### 2026-12-24 — Grok, Unity V3 delivery and 24 coins
 
 - **Contributor / branch / commit:** Grok / `feat/v3-delivery-coins` / commit message `Add repeatable timed delivery and 16 more coins`
@@ -165,3 +179,9 @@ That archive was generated in the chat workflow; it was **not shown to be commit
 - **Validation performed:** Read against `main` at `84a9ef5`. No Unity Editor. Not Unity-compiled, not Android-built, not device-tested.
 - **Not tested:** Play Mode intro then delivery, pause freezing the timer, payout numbers, reload mid-delivery, old save upgrade, coin ids 8-23 actually spawning outside buildings.
 - **Known risks / follow-up:** Beacon uses `Shader.Find("Standard")`, which can be null on Android. The accept button is IMGUI at (18, 52) and may overlap a long objective line. Delivery drops are a fixed list, not a navmesh. Do not merge until the lead reviews.
+
+### 2026-12-24 — Native v0.2 device acceptance (lead)
+
+- Lead built `MetroRift-v0.2.apk` from `fix/native-direction-v02` with the original v0.1 signing key (29,075 bytes, SHA256 f4761d552593dfea16b7d0f01f99a95626b45343ddc36e54d6a57a82b04cdaa8, same certificate, in-place upgrade).
+- Owner device-tested on OPPO Find X8 Ultra and reported v0.2 OK (walking/driving/camera directions). PR #3 and PR #4 merged on that basis.
+- Launcher icon is still the Android default in the repo drop; original icon not yet committed.
