@@ -249,3 +249,27 @@ That archive was generated in the chat workflow; it was **not shown to be commit
 - **Status:** Source-only PR for review. Do not merge or claim runtime acceptance until the owner reviews and tests the APK.
 
 - Lead update: built MetroRift-v0.3.apk (33,171B, SHA256 0f44c6af61f6234013c1e86a8d4b24477d4bca7df7288a70603092efc7dca9b1, original signing key); owner screenshot-reviewed night scene and delegated merge decision to lead; merged with follow-ups: lit windows too sparse/dim vs concept, legacy window bands remain, HUD oversized (Gemini HUD spec next batch).
+
+
+### 2026-12-24 — ChatGPT, Unity first Android APK build path (feature branch; awaiting owner review)
+
+- **Contributor / branch / base:** ChatGPT / `fix/unity-first-build` / `main` at `b6b02dc251cf266ce507b85f734f2227ffb63f16`.
+- **Goal:** Make a reproducible Unity 2022.3.62f1 Android APK build path available without pretending the repository can supply a proprietary Unity Editor license or a locally installed toolchain.
+- **Verified project prerequisites:**
+  - Unity project root is `MetroRift_Unity_Android/`; `ProjectSettings/ProjectVersion.txt` pins Editor `2022.3.62f1`.
+  - `ProjectSettings/EditorBuildSettings.asset` enables `Assets/Scenes/MetroRift.unity`.
+  - `Packages/manifest.json` currently lists only built-in modules: `imgui`, `jsonserialize`, `physics`, and `ui`. No third-party packages are declared. A generated `packages-lock.json` is not present; Unity Package Manager can generate it when the exact Editor opens the project.
+  - Android is already configured for ARM64 (`AndroidTargetArchitectures: 2`) and IL2CPP (`scriptingBackend.Android: 1`), with minimum SDK 24 and automatic/default target SDK.
+  - No Unity Editor installation, license file, Android SDK/NDK, OpenJDK, custom Gradle templates, or Gradle wrapper is present in the repository. Unity generates the Gradle project/wrapper during Android build; do not commit a random standalone Gradle toolchain without a concrete build error.
+  - No release keystore is present. Never add signing keys or passwords to Git.
+- **Files changed:**
+  - Added `MetroRift_Unity_Android/Assets/Editor/AndroidBuild.cs`: batch-mode build entry point `MetroRift.Editor.AndroidBuild.Build`; validates enabled scenes, switches active target to Android, forces APK rather than AAB, accepts GameCI `-customBuildPath`, and fails on unsuccessful build or missing output.
+  - Added `.github/workflows/unity-android-apk.yml`: pull-request and manual workflow using `game-ci/unity-builder@v4`, exact Editor `2022.3.62f1`, Android target, and APK artifact upload. It checks for the required `UNITY_LICENSE` secret before attempting the build.
+  - Added `docs/UNITY_ANDROID_BUILD.md`: verified prerequisites, license setup, local batch command, Gradle/SDK/NDK explanation, signing and fallback routes.
+  - Updated this file by appending this section only; prior history was retained.
+- **What owner must supply:** Add a valid Unity license file as GitHub Actions repository secret `UNITY_LICENSE` (Settings → Secrets and variables → Actions). The license itself is not included in source control. If hosted activation is unavailable for the owner's entitlement, use Unity Hub with the exact 2022.3.62f1 Editor and Android Build Support (SDK & NDK Tools + OpenJDK), or a self-hosted runner activated under the owner's Unity account.
+- **Build/signing behavior:** Workflow requests an APK, not AAB. It does not use the product's original release keystore; output is for first install testing only. A protected signing step and separately managed keystore secrets are still required for release distribution.
+- **Validation performed:** Compared ProjectVersion, manifest, enabled build scene, Android architecture/backend/min SDK, Gradle template flags, and current handoff state against `main`. Reviewed the new C# build entry point and workflow wiring; verified the workflow uses the exact Editor version and artifact path. Verified the workflow license expression after correction. This is repository/source inspection only.
+- **Not tested:** No Unity Editor is available in this execution environment; no license secret was supplied; GameCI workflow has not run; no C# Editor compilation, Unity asset import, Gradle task, IL2CPP native build, APK output, signing, installation, or physical-device test is claimed.
+- **Known risks / follow-up:** First CI run may reveal a GameCI image/tag or license-entitlement issue; preserve the complete Editor/Gradle log and adjust only from that evidence. Android SDK/NDK/JDK versions should come from the Unity 2022.3.62f1 Android module image/installation, not arbitrary latest versions. The project's Android target SDK is automatic/default and should be reviewed against current Play distribution requirements before store release. Runtime behavior and performance remain owner/device acceptance items.
+- **Status:** Build path and handoff documentation submitted on a feature branch. APK has **not** been built. Do not merge or describe the build pipeline as verified until the owner adds the license and a successful CI or local Editor build produces the artifact.

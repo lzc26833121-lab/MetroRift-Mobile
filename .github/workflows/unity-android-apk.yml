@@ -1,0 +1,53 @@
+name: Unity Android APK
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - "MetroRift_Unity_Android/**"
+      - ".github/workflows/unity-android-apk.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  build-android-apk:
+    name: Build Unity 2022.3.62f1 Android APK
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check Unity license secret
+        shell: bash
+        env:
+          UNITY_LICENSE: ${{ secrets.UNITY_LICENSE }}
+        run: |
+          if [ -z "$UNITY_LICENSE" ]; then
+            echo "::error::UNITY_LICENSE is not configured. Add a Unity .ulf license file as the repository Actions secret UNITY_LICENSE; see docs/UNITY_ANDROID_BUILD.md."
+            exit 1
+          fi
+
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          lfs: true
+
+      - name: Build Android APK
+        uses: game-ci/unity-builder@v4
+        env:
+          UNITY_LICENSE: ${{ secrets.UNITY_LICENSE }}
+        with:
+          projectPath: MetroRift_Unity_Android
+          unityVersion: 2022.3.62f1
+          targetPlatform: Android
+          buildMethod: MetroRift.Editor.AndroidBuild.Build
+          buildsPath: Build
+          buildName: MetroRift
+          androidAppBundle: false
+          customParameters: -logFile -
+
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: MetroRift-Android-APK
+          path: Build/Android/MetroRift.apk
+          if-no-files-found: error
+          retention-days: 14
