@@ -229,3 +229,23 @@ That archive was generated in the chat workflow; it was **not shown to be commit
 - **Not tested:** Play Mode intersection slowdown, multi-car following, player blocking stop, pedestrian crosswalk path, flee under player approach, building intrusion, frame cost of FindObjectsOfType peer scan.
 - **Known risks / follow-up:** FindObjectsOfType each FixedUpdate is fine for 5 traffic cars but should be cached if traffic count grows. Pedestrian crossing is heuristic (no navmesh) and may briefly clip curb visuals. Do not merge until lead reviews.
 
+### 2026-12-24 — ChatGPT, native OpenGL visual pass v0.3 (feature branch; awaiting owner review)
+
+- **Contributor / branch / base:** ChatGPT / `feat/native-v03-visuals` / requested base `main` at `86ee940365799e56d53ac4488cc1a7e5f1c70249`. Main subsequently gained six commits (Unity project changes and project-team documentation); those latest main changes were incorporated into the feature branch without editing or reverting their Unity files.
+- **Scope:** Native renderer visuals, build version and docs only. No direction transforms, input/touch, vehicle dynamics, mission, coin, SharedPreferences or save/load logic was intentionally changed.
+- **Files changed:**
+  - `MetroRift_Native_Android/src/com/metrorift/mobile/MainActivity.java`
+  - `MetroRift_Native_Android/build.sh` (versionName 0.3 / versionCode 3)
+  - `MetroRift_Native_Android/README.md`
+  - `MetroRift_Native_Android/V03_VISUAL_HANDOFF.md`
+  - `docs/AI_HANDOFF.md`
+- **Shader encoding:** Vertex record is 8 floats: position(3), RGBA(4), material ID(1). IDs 1–4 are building palette families; 5 asphalt; 6 sidewalk; 7 ground; 8.x lit windows; 9.x unlit windows; 10 additive glow; 11 roof palette; 0 retains existing baked-color geometry. Fractional window material bits encode face and floor parity. The fragment shader receives uniform palette weights/colors and world Y for the lower-storey factor. Sky is a separate camera-facing fullscreen gradient plane and shader.
+- **Cycle:** 180 seconds, smoothstep schedule [0,.06) night→dusk, [.06,.12) dusk→day, [.12,.52) day, [.52,.62) day→dusk, [.62,.72) dusk→night, [.72,1) night. Night-light factor is 0 on [.12,.54), ramps on [.54,.68), 1 on [.68,.98), then fades across [.98,1) and [0,.12).
+- **Palette:** Day sky top (78,146,224), horizon/fog (176,212,240); dusk sky top (52,48,102), horizon (238,128,78), fog (214,122,86); night sky top (12,18,42), horizon (36,38,74), fog (32,34,68). Asphalt day/dusk/night: (68,72,80)/(62,54,64)/(34,38,48); sidewalk: (158,162,168)/(138,118,112)/(72,76,92). Fog ranges day 55–210m, dusk 45–185m, night 35–155m. Four building palettes match Gemini's A–D RGB values; see native handoff.
+- **Building/window details:** +Y ×1.12, +Z ×1.00, +X ×0.86, -X ×0.82, -Z ×0.72; fragment shader applies ×0.88 at y≤3.6m. Windows reserve 3.6m base / 1.4m roof, use 3.2m floor and 3.0m column spacing, 1.40×1.75m panels, 0.04m protrusion, stable hash and neighbor grouping. Final lit rates target 36% at ≥22m and 28% below; lit tint split 50/30/20 with supplied RGB values; unlit glass alternates (22,30,52)/(16,22,40). Day/dusk reflection tints are face-dependent with deterministic ±6% parity. Buildings are 7–25m, so antenna threshold is 22m instead of unavailable 28m.
+- **Lamp glow:** Crossed additive trapezoid cones (top width .45m at y5.55m; base width 3.2m at y2.60m; top alpha .32×factor fading to zero) plus 8-sided ground pool (radius 4.2m, center alpha .22×factor). Uses `GL_SRC_ALPHA, GL_ONE`, depth writes disabled. Pool y is .18m rather than spec .03m because existing lamps sit on sidewalks with top y=.17m; .03m would be occluded.
+- **Static validation:** Source assertions passed for vertex layout/offsets, material groups, exact palette values and cycle windows, fog distances, face factors, window dimensions/reserves/hash/rates/tints, additive geometry/blend and unchanged gameplay/input/save sections.
+- **Build / device status:** APK not built. GLES 2.0 shader compile/link, real-device screenshots, FPS, GPU overdraw, thermal and memory behavior have not been tested. Owner/product acceptance is outstanding.
+- **Status:** Source-only PR for review. Do not merge or claim runtime acceptance until the owner reviews and tests the APK.
+
+- Lead update: built MetroRift-v0.3.apk (33,171B, SHA256 0f44c6af61f6234013c1e86a8d4b24477d4bca7df7288a70603092efc7dca9b1, original signing key); owner screenshot-reviewed night scene and delegated merge decision to lead; merged with follow-ups: lit windows too sparse/dim vs concept, legacy window bands remain, HUD oversized (Gemini HUD spec next batch).
