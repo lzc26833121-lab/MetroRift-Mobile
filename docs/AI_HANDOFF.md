@@ -344,3 +344,11 @@ If a tool-size limit forced a short file in an intermediate commit, treat `main`
 - **Status:** Spec for lead acceptance. Do not treat as implemented feature.
 
 - Lead note: v1.4 number taken by stability batch; this content spec targets v1.5.
+
+
+## perf/native-v15 · 动态几何与更新热路径（ChatGPT，2026-12-24）
+- 范围：仅 MainActivity 渲染/交通行人更新；不改输入、存档、方向、设置、HUD/minimap。基于创建分支时 main。
+- 前：buildDynamic 每帧重建全部动态实体（含 12 个交通灯箱体），动态 VBO 每帧上传含灯顶点；updateTraffic 每车重复计算焦点/信号相位；updatePeds 每帧 new Random；动态 FloatList 每帧 new。
+- 后：交通灯三种相位预建到独立 STATIC VBO，按原先后顺序插入绘制；动态 FloatList 复用；交通焦点/相位提到循环外；行人复用 Random。动态 VBO 理论每帧减少 12×36×40=17,280 字节（灯顶点），不含 glow；一次性新增灯缓存 51,840 字节。原动态上传仍每帧执行，其他移动/动画实体仍重建；不是全量 dirty tracking。draw call 增加最多 2 次（原动态一次，拆成前/灯/后最多三次）。数值为源码推算，未实测。
+- 没测：Android 编译/APK、GLES 真机、FPS/帧时间/GC、视觉及昼夜切换、上下文重建。未改其余动态实体的增量缓存、VBO subdata/环形缓冲。
+- 风险：额外 draw call 可能抵消上传收益；灯相位切换、透明深度顺序需真机核对；缓存占用 GPU 内存；Random 序列变化；原有固定直接缓冲容量风险仍在。建议真机对比同场景 CPU/GPU/帧时间后再合并。
