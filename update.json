@@ -1,11 +1,9 @@
 {
-  "versionCode": 43,
-  "versionName": "4.3",
-  "apkUrl": "https://github.com/lzc26833121-lab/MetroRift-Mobile/releases/download/v4.3/MetroRift-v4.3.apk",
+  "versionCode": 47,
+  "versionName": "4.7",
+  "apkUrl": "https://muse.ai/files/1484327984766829/1668502697471927/rq2zmcwqw3m8rg95wgijo6qp/MetroRift-v4.7.apk",
   "patchUrl": "",
-  "notes": "应用内更新：补丁包小更新 + APK 应用内下载安装",
-  "sha256": "",
-  "apkSha256": "d2cecb64f2244da2e1173487713919325002ef28f017ddae26d4fb72183f957f",
-  "patchSha256": "",
-  "_说明": "组长推送到仓库 main 根目录后生效。发新版时：1) 把 APK 上传到 GitHub Releases 并把 apkUrl 改成该资产直链；2) 填 apkSha256 为 APK 的 SHA256；3) 资源小更新（贴图等）打 patch zip（内含 textures/*.jpg）传 Releases，填 patchUrl 与 patchSha256（或共用 sha256 字段填补丁哈希），用户只下几百KB补丁、重启生效；4) versionCode 必须递增。代码级更新走 APK，资源级更新走补丁。"
+  "notes": "v4.7 阴影性能+道具细化+真贴图",
+  "apkSha256": "0623464d5d1e56452b6c9a450db7b77f37bb85f97003179c39a51544cff54028",
+  "patchSha256": ""
 }
