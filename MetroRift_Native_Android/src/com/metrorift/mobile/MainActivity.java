@@ -3,12 +3,19 @@ package com.metrorift.mobile;
 import android.app.Activity;
 import android.content.Context;
 import android.content.SharedPreferences;
+import android.graphics.Bitmap;
 import android.graphics.Canvas;
+import android.graphics.LinearGradient;
+import android.graphics.Shader;
 import android.graphics.Color;
 import android.graphics.Paint;
 import android.graphics.RectF;
 import android.opengl.GLES20;
 import android.opengl.GLSurfaceView;
+import android.media.AudioFormat;
+import android.media.AudioManager;
+import android.media.AudioTrack;
+import android.opengl.GLUtils;
 import android.opengl.Matrix;
 import android.os.Bundle;
 import android.view.MotionEvent;
@@ -28,7 +35,7 @@ import javax.microedition.khronos.egl.EGLConfig;
 import javax.microedition.khronos.opengles.GL10;
 
 /**
- * MetroRift v0.2 — native Android (Java + OpenGL ES 2.0) port of the
+ * MetroRift v1.2 — native Android (Java + OpenGL ES 2.0) port of the
  * Unity prototype in MetroRift-Mobile (MetroRift_Unity_Android).
  * Single Activity, procedural city, no external assets.
  */
@@ -65,15 +72,24 @@ public class MainActivity extends Activity {
     final FloatList staticVerts = new FloatList();
     final FloatList lampGlowVerts = new FloatList();
 
-    static class Traffic { float x, z, dir, speed, phase; int color; }
-    final Traffic[] traffic = new Traffic[5];
+    static class Traffic { float x, z, dir, speed, phase; int color; boolean horizontal; float wheel; }
+    final Traffic[] traffic = new Traffic[10];
 
     static class Ped { float x, z, dest, pause, speed, yaw; boolean vertical; int color; float walkPhase; }
-    final Ped[] peds = new Ped[12];
+    final Ped[] peds = new Ped[24];
 
     static final float[][] COIN_SPOTS = {
         {6f, 18f}, {-6f, 28f}, {14f, 40f}, {-16f, -20f},
-        {20f, -36f}, {-22f, 55f}, {8f, -48f}, {-8f, 68f}
+        {20f, -36f}, {-22f, 55f}, {8f, -48f}, {-8f, 68f},
+        {0f, 36f}, {0f, -24f}, {0f, 56f}, {0f, -56f},
+        {3.2f, 88f}, {-3.2f, -88f}, {32f, 0f}, {-32f, 0f},
+        {48f, 3f}, {-48f, -3f}, {72f, 0f}, {-72f, 0f},
+        {9.2f, 24f}, {-9.2f, -44f}, {9.2f, -72f}, {-9.2f, 84f}
+    };
+    static final float[][] DROP_POINTS = {
+        {0f, 96f}, {0f, -96f}, {0f, 52f}, {0f, -52f},
+        {64f, 0f}, {-64f, 0f}, {96f, 0f}, {-96f, 0f},
+        {9.2f, 64f}, {-9.2f, -64f}, {44f, 9.2f}, {-44f, -9.2f}
     };
 
     // ---------- game state ----------
@@ -82,10 +98,17 @@ public class MainActivity extends Activity {
     float walkPhase = 0f;
     float carX = 3f, carZ = 8f, carYaw = 0f, carVx = 0f, carVz = 0f;
     boolean driving = false;
-    int money = 0, coinsCollected = 0, missionState = 0; // 0 reach car, 1 checkpoint, 2 complete
+    int money = 0, coinsCollected = 0, missionState = 0; // 0 reach car, 1 checkpoint, 2 complete/ready, 3 delivery active, 4 delivery failed
+    float deliveryDestX = 0f, deliveryDestZ = 0f, deliveryTimeLeft = 0f, deliveryOfferDistance = 0f;
+    int deliveriesDone = 0;
+    int wanted = 0; float wantedTimer = 0f, bustTimer = 0f, hitCooldown = 0f;
+    float policeX = 0f, policeZ = -40f, policeYaw = 0f; boolean policeActive = false;
+    float carHealth = 100f; boolean muted = false;
+    float wheelAngle = 0f;
     float camYaw = 0f, camPitch = 15f;
     float camX = 0f, camY = 6f, camZ = -6f;
     boolean camInit = false;
+    final float[] camClampTmp = new float[3]; // v1.2 camera-collision scratch
     float dayPhase = 0.30f; // start in daylight
     float time = 0f, autosave = 0f;
     boolean paused = false;
@@ -96,6 +119,7 @@ public class MainActivity extends Activity {
     volatile float joyX = 0f, joyY = 0f;
     volatile boolean sprintHeld = false, gasHeld = false, brakeHeld = false, jumpQueued = false;
 
+    SoundEngine sound;
     GLSurfaceView glView;
     OverlayView overlay;
     SharedPreferences prefs;
@@ -106,10 +130,12 @@ public class MainActivity extends Activity {
         getWindow().setFlags(WindowManager.LayoutParams.FLAG_FULLSCREEN,
                 WindowManager.LayoutParams.FLAG_FULLSCREEN);
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        sound = new SoundEngine();
         prefs = getSharedPreferences("metrorift_local_save_v2", Context.MODE_PRIVATE);
         buildWorld();
         buildCityLife();
         loadGame();
+        paused = false; // v1.1: pause is session-only, never restored
         glView = new GLSurfaceView(this);
         glView.setEGLContextClientVersion(2);
         glView.setRenderer(new Renderer());
@@ -132,10 +158,20 @@ public class MainActivity extends Activity {
                 | View.SYSTEM_UI_FLAG_LAYOUT_STABLE);
     }
 
-    @Override protected void onResume() { super.onResume(); glView.onResume(); hideSystemUi(); }
-    @Override protected void onPause() { saveGame(); glView.onPause(); super.onPause(); }
+    @Override protected void onResume() { super.onResume(); glView.onResume(); if (sound != null) sound.start(); hideSystemUi(); }
+    @Override protected void onPause() { saveGame(); if (sound != null) sound.stop(); glView.onPause(); super.onPause(); }
 
     // ---------- world building (mirrors MetroRiftBootstrap.BuildWorld) ----------
+    static int tileForMaterial(float material) {
+        int m = Math.round(material);
+        if (m >= 1 && m <= 4) return m - 1;
+        if (m == 5) return 4; if (m == 6) return 5; if (m == 7) return 6;
+        if (m == 8) return 8; if (m == 9) return 9; if (m == 11) return 10;
+        if (m == 12) return 7; if (m == 13) return 11; if (m == 14) return 12;
+        return 15;
+    }
+    static float frac(float v) { return v - (float) Math.floor(v); }
+
     void addBox(FloatList out, float cx, float cy, float cz,
                 float sx, float sy, float sz, float yawDeg, int rgb) {
         addBoxShade(out, cx, cy, cz, sx, sy, sz, yawDeg, rgb, 1f);
@@ -191,11 +227,35 @@ public class MainActivity extends Activity {
             int[] q = faces[face];
             int[] tri = {q[0], q[1], q[2], q[0], q[2], q[3]};
             for (int t = 0; t < 6; t++) {
-                float[] p = c[tri[t]];
+                int ci = tri[t];
+                float[] p = c[ci];
                 float shade = shades[face];
                 out.add(p[0]); out.add(p[1]); out.add(p[2]);
                 out.add(r * shade); out.add(g * shade); out.add(b * shade);
                 out.add(alpha); out.add((float) material);
+                float lx = (ci & 1) == 0 ? -hx : hx;
+                float ly = (ci & 4) == 0 ? -hy : hy;
+                float lz = (ci & 2) == 0 ? -hz : hz;
+                float uu, vv;
+                if (face <= 1) { uu = lx; vv = lz; }
+                else if (face <= 3) { uu = lx; vv = ly; }
+                else { uu = lz; vv = ly; }
+                int tile = tileForMaterial(material);
+                float tileU = (tile % 4) * 0.25f, tileV = (3 - tile / 4) * 0.25f; // GL V origin is bottom, bitmap rows are top-down
+                float fu, fv;
+                int mm = Math.round(material);
+                if (mm == 8 || mm == 9 || mm == 12 || mm == 13) {
+                    float su = face <= 1 ? sx : (face <= 3 ? sx : sz);
+                    fu = su > 0 ? (uu / su + 0.5f) : 0.5f;
+                    fv = sy > 0 ? (vv / sy + 0.5f) : 0.5f;
+                    if (face <= 1) fv = sz > 0 ? (vv / sz + 0.5f) : 0.5f;
+                } else if (mm >= 1 && mm <= 7 || mm == 11 || mm == 14) {
+                    float scale = (mm >= 1 && mm <= 4) ? 0.16f : 0.09f;
+                    fu = frac((uu + cx + cz) * scale);
+                    fv = frac((vv + cy) * scale);
+                } else { fu = 0.5f; fv = 0.5f; }
+                out.add(tileU + 0.004f + fu * 0.242f);
+                out.add(tileV + 0.004f + fv * 0.242f);
             }
         }
     }
@@ -209,28 +269,28 @@ public class MainActivity extends Activity {
 
     void addBuildingWindows(FloatList out, float x, float z, float width, float height, int buildingId) {
         // Reserve 3.6m at the base and 1.4m at the roof.
-        int rows = Math.max(0, (int) Math.floor((height - 6.75f) / 3.2f) + 1);
-        int columns = Math.max(1, (int) Math.floor((width - 1.2f) / 3.0f) + 1);
-        int threshold = height >= 22f ? 36 : 28;
+        int rows = Math.max(0, (int) Math.floor((height - 6.2f) / 2.9f) + 1);
+        int columns = Math.max(1, (int) Math.floor((width - 1.0f) / 2.4f) + 1);
+        int threshold = height >= 22f ? 65 : 60; // v0.4: full warm facades at night
         for (int side = 0; side < 4; side++) {
             for (int row = 0; row < rows; row++) {
-                float wy = 4.475f + row * 3.2f;
+                float wy = 4.35f + row * 2.9f;
                 for (int col = 0; col < columns; col++) {
-                    if (winHash(buildingId, side, row, col / 2) % 10 >= 7) continue;
-                    boolean lit = winHash(buildingId, side, row, col) % 100 < (threshold * 10 / 7);
+                    if (winHash(buildingId, side, row, col / 2) % 10 >= 9) continue; // keep most windows, slight grouping
+                    boolean lit = winHash(buildingId, side, row, col) % 100 < threshold;
                     int tint = winHash(buildingId, side, row, col + 97) % 10;
                     int nightColor = tint < 5 ? 0xFFFFCE68
                             : (tint < 8 ? 0xFFFCE092 : 0xFF80D4F8);
                     if (!lit) nightColor = (winHash(buildingId, side, row, col + 197) & 1) == 0
                             ? 0xFF161E34 : 0xFF101628;
-                    float offset = (col - (columns - 1) * 0.5f) * 3.0f;
+                    float offset = (col - (columns - 1) * 0.5f) * 2.4f;
                     float wx = x, wz = z, yaw = 0f;
                     if (side == 0) { wx += offset; wz += width * 0.5f + 0.02f; }
                     else if (side == 1) { wx += offset; wz -= width * 0.5f + 0.02f; }
                     else if (side == 2) { wx += width * 0.5f + 0.02f; wz += offset; yaw = 90f; }
                     else { wx -= width * 0.5f + 0.02f; wz += offset; yaw = 90f; }
                     float material = (lit ? 8f : 9f) + side * 0.1f + (row & 1) * 0.05f;
-                    addBoxMaterial(out, wx, wy, wz, 1.40f, 1.75f, 0.04f, yaw, nightColor, 1f, material);
+                    addBoxMaterial(out, wx, wy, wz, 1.55f, 1.95f, 0.04f, yaw, nightColor, 1f, material);
                 }
             }
         }
@@ -241,6 +301,7 @@ public class MainActivity extends Activity {
         out.add(x); out.add(y); out.add(z);
         out.add(r); out.add(g); out.add(b);
         out.add(alpha); out.add(10f);
+        out.add(0.875f); out.add(0.125f); // white tile (15) centre in GL UV space
     }
 
     void addGlowTriangle(FloatList out,
@@ -317,11 +378,17 @@ public class MainActivity extends Activity {
         for (int gx = -5; gx <= 5; gx++)
             for (int gz = -5; gz <= 5; gz++) {
                 if (Math.abs(gx) <= 1 || Math.abs(gz) <= 1) continue;
-                float h = 7f + rnd.nextFloat() * 18f;
-                float w = 7f + rnd.nextFloat() * 5f;
                 float px = gx * 19f, pz = gz * 19f;
-                float t = rnd.nextFloat();
-                int paletteId = Math.min(4, 1 + (int) (t * 4f));
+                boolean commercial = Math.abs(gx) <= 2 && Math.abs(gz) <= 2;
+                boolean industrial = gx >= 4;
+                float h = industrial ? 6f + rnd.nextFloat() * 6f
+                        : commercial ? 14f + rnd.nextFloat() * 14f
+                        : 7f + rnd.nextFloat() * 13f;
+                float w = industrial ? 11f + rnd.nextFloat() * 3f : 7f + rnd.nextFloat() * 5f;
+                int paletteId = industrial ? 4 : commercial ? 1 + (buildingIndex % 2)
+                        : 2 + (buildingIndex % 2); // residential warm / commercial cool / industrial grey
+                // fake contact shadow / AO slab at building foot
+                addBoxShade(v, px + 1.2f, 0.045f, pz + 1.2f, w + 3.4f, 0.05f, w + 3.4f, 0, 0x000000, 0.28f);
                 addBuildingBox(v, px, h * 0.5f, pz, w, h, w, 0, paletteId);
                 addBuildingWindows(v, px, pz, w, h, buildingIndex++);
                 addBoxMaterial(v, px, h + 0.25f, pz, w * 0.55f, 0.5f, w * 0.55f, 0, 0xFFFFFF, 1f, 11f); // roof palette
@@ -330,13 +397,36 @@ public class MainActivity extends Activity {
                     addBox(v, px, h + 1.15f, pz, 0.12f, 2.3f, 0.12f, 0, 0x303B48);
                     addBox(v, px, h + 2.35f, pz, 0.34f, 0.16f, 0.34f, 0, 0xD9B77D);
                 }
-                for (int k = 0; k < 3; k++) {
-                    float yy = 2f + rnd.nextFloat() * Math.max(1f, h - 3f);
-                    addBox(v, px, yy, pz + w * 0.505f, w * 0.72f, 0.45f, 0.08f, 0, 0x1F384A);
-                    addBox(v, px, yy, pz - w * 0.505f, w * 0.72f, 0.45f, 0.08f, 0, 0x1F384A);
-                    addBox(v, px + w * 0.505f, yy, pz, 0.08f, 0.45f, w * 0.72f, 0, 0x27455C);
-                    addBox(v, px - w * 0.505f, yy, pz, 0.08f, 0.45f, w * 0.72f, 0, 0x27455C);
+                if (industrial) {
+                    addBox(v, px + w * 0.28f, h + 2.2f, pz, 1.1f, 4.4f, 1.1f, 0, 0x6E625A);
+                    addBox(v, px + w * 0.28f, h + 4.5f, pz, 1.3f, 0.25f, 1.3f, 0, 0x8A4A3A);
                 }
+                // v0.4 details: parapet, roof AC boxes, storefront + sign (old window bands removed)
+                float hw = w * 0.5f;
+                addBoxMaterial(v, px, h + 0.32f, pz + hw - 0.2f, w, 0.65f, 0.4f, 0, 0xFFFFFF, 1f, 11f);
+                addBoxMaterial(v, px, h + 0.32f, pz - hw + 0.2f, w, 0.65f, 0.4f, 0, 0xFFFFFF, 1f, 11f);
+                addBoxMaterial(v, px + hw - 0.2f, h + 0.32f, pz, 0.4f, 0.65f, w, 0, 0xFFFFFF, 1f, 11f);
+                addBoxMaterial(v, px - hw + 0.2f, h + 0.32f, pz, 0.4f, 0.65f, w, 0, 0xFFFFFF, 1f, 11f);
+                int acCount = 1 + (winHash(buildingIndex, 9, 0, 0) % 2);
+                for (int k = 0; k < acCount; k++) {
+                    float ax = px + ((winHash(buildingIndex, 9, k, 1) % 100) / 100f - 0.5f) * (w - 3f);
+                    float az = pz + ((winHash(buildingIndex, 9, k, 2) % 100) / 100f - 0.5f) * (w - 3f);
+                    addBox(v, ax, h + 0.95f, az, 1.4f, 0.9f, 1.1f, 0, 0x888C94);
+                }
+                int[] signColors = {0xD04E48, 0x309894, 0xE09E34, 0x3E6CBC, 0x9456A8, 0xDAD8D0};
+                int signColor = signColors[winHash(buildingIndex, 7, 0, 0) % 6];
+                float signW = Math.min(w * 0.62f, 4.4f);
+                if (Math.abs(px) < Math.abs(pz)) {
+                    float fx2 = px - Math.signum(px) * (hw + 0.10f);
+                    addBoxMaterial(v, fx2, 1.55f, pz, 0.12f, 2.3f, w * 0.78f, 0, 0xFFFFFF, 1f, 13f);
+                    addBoxMaterial(v, fx2 - Math.signum(px) * 0.10f, 3.35f, pz, 0.18f, 0.85f, signW, 0, signColor, 1f, 12f);
+                } else {
+                    float fz2 = pz - Math.signum(pz) * (hw + 0.10f);
+                    addBoxMaterial(v, px, 1.55f, fz2, w * 0.78f, 2.3f, 0.12f, 0, 0xFFFFFF, 1f, 13f);
+                    addBoxMaterial(v, px, 3.35f, fz2 - Math.signum(pz) * 0.10f, signW, 0.85f, 0.18f, 0, signColor, 1f, 12f);
+                }
+                if (commercial) addBoxMaterial(v, px, h * 0.72f, pz - Math.signum(pz == 0 ? 1 : pz) * (hw + 0.12f),
+                        signW, 1.1f, 0.16f, 0, signColors[(buildingIndex + 3) % 6], 1f, 12f);
                 Building b = new Building();
                 b.x = px; b.z = pz; b.w = w; b.h = h;
                 buildings.add(b);
@@ -346,8 +436,8 @@ public class MainActivity extends Activity {
             float z = -105f + rnd.nextFloat() * 210f;
             if (Math.abs(x) < 9 || Math.abs(z) < 9) continue;
             addBox(v, x, 1.2f, z, 0.35f, 2.4f, 0.35f, 0, 0x40291A);
-            addBox(v, x, 3.4f, z, 2.6f, 2.2f, 2.6f, rnd.nextFloat() * 45f, 0x1F4A2B);
-            addBox(v, x, 4.6f, z, 1.7f, 1.4f, 1.7f, rnd.nextFloat() * 45f, 0x276038);
+            addBox(v, x, 3.4f, z, 2.6f, 2.2f, 2.6f, rnd.nextFloat() * 45f, 0x2E6B3A);
+            addBox(v, x, 4.6f, z, 1.7f, 1.4f, 1.7f, rnd.nextFloat() * 45f, 0x3E8A4A);
         }
         for (int z = -90; z <= 90; z += 30) {
             addBox(v, -11, 3.2f, z, 0.16f, 6.4f, 0.16f, 0, 0x2E3033);
@@ -355,16 +445,81 @@ public class MainActivity extends Activity {
             addBox(v, 11, 3.2f, z + 15, 0.16f, 6.4f, 0.16f, 0, 0x2E3033);
             addBox(v, 11, 6.5f, z + 15, 0.5f, 0.35f, 0.5f, 0, 0xFFD18C);
         }
+        buildLandmarks(v);
+        buildStreetFurniture(v);
+    }
+
+    void buildLandmarks(FloatList v) {
+        // parking lot (SE quadrant between buildings)
+        addBoxMaterial(v, 28f, 0.06f, 28f, 17f, 0.07f, 17f, 0, 0xFFFFFF, 1f, 14f);
+        int[] parked = {0x30455E, 0x7A2E2E, 0xC8C8CC, 0x2E5E46};
+        for (int i = 0; i < 4; i++)
+            addStaticCar(v, 22f + i * 4f, 22.5f, 0f, parked[i]);
+        // gas station + repair point (SW)
+        addBoxMaterial(v, -28f, 0.06f, 28f, 17f, 0.07f, 15f, 0, 0xFFFFFF, 1f, 6f);
+        addBox(v, -28f, 5.2f, 28f, 13f, 0.5f, 9f, 0, 0xD04E48);
+        addBoxMaterial(v, -28f, 4.55f, 23.4f, 9f, 0.9f, 0.2f, 0, 0xE09E34, 1f, 12f);
+        for (int sx = -1; sx <= 1; sx += 2) for (int sz = -1; sz <= 1; sz += 2)
+            addBox(v, -28f + sx * 5.5f, 2.5f, 28f + sz * 3.5f, 0.4f, 5f, 0.4f, 0, 0xB8BDC4);
+        for (int i = 0; i < 3; i++) {
+            addBox(v, -32f + i * 4f, 0.85f, 28f, 0.8f, 1.7f, 0.6f, 0, 0xE8E8E8);
+            addBox(v, -32f + i * 4f, 1.35f, 27.65f, 0.55f, 0.5f, 0.08f, 0, 0x1ABFFF);
+        }
+        addBox(v, -19.5f, 3.4f, 28f, 0.3f, 6.8f, 0.3f, 0, 0x444444);
+        addBoxMaterial(v, -19.5f, 6.6f, 28f, 2.6f, 1.6f, 0.2f, 0, 0x309894, 1f, 12f);
+        // pedestrian bridge over main road at z=42
+        addBoxMaterial(v, 0f, 6.1f, 42f, 34f, 0.45f, 3.2f, 0, 0xFFFFFF, 1f, 6f);
+        for (int sx = -1; sx <= 1; sx += 2) {
+            addBox(v, sx * 13f, 3f, 42f, 0.7f, 6f, 0.7f, 0, 0x8A9098);
+            addBox(v, sx * 19f, 3f, 42f, 9f, 0.35f, 3f, 0, 0x9EA2A8); // ramp slab (visual)
+            Building pillar = new Building();
+            pillar.x = sx * 13f; pillar.z = 42f; pillar.w = 1.2f; pillar.h = 6f;
+            buildings.add(pillar);
+        }
+        for (int sz = -1; sz <= 1; sz += 2) {
+            addBox(v, 0f, 7.15f, 42f + sz * 1.5f, 34f, 0.12f, 0.12f, 0, 0x3E6CBC);
+            for (int i = -8; i <= 8; i++)
+                addBox(v, i * 2f, 6.75f, 42f + sz * 1.5f, 0.1f, 0.9f, 0.1f, 0, 0x3E6CBC);
+        }
+        addBoxMaterial(v, 0f, 8.3f, 42f, 7f, 1.1f, 0.18f, 0, 0x9456A8, 1f, 12f);
+    }
+
+    void addStaticCar(FloatList v, float x, float z, float yaw, int color) {
+        addBoxShade(v, x, 0.06f, z, 2.5f, 0.04f, 4.2f, yaw, 0x000000, 0.35f);
+        addBox(v, x, 0.62f, z, 2.1f, 0.65f, 4.1f, yaw, color);
+        addBox(v, x, 1.18f, z, 1.55f, 0.62f, 1.9f, yaw, 0x212F3D);
+        for (int sx = -1; sx <= 1; sx += 2) for (int sz = -1; sz <= 1; sz += 2)
+            addBox(v, x + sx * 1.02f, 0.36f, z + sz * 1.22f, 0.28f, 0.72f, 0.72f, yaw, 0x0A0A0A);
+    }
+
+    void buildStreetFurniture(FloatList v) {
+        // traffic light poles at central intersection (lights drawn dynamic)
+        for (int sx = -1; sx <= 1; sx += 2) for (int sz = -1; sz <= 1; sz += 2) {
+            float x = sx * 8.2f, z = sz * 8.2f;
+            addBox(v, x, 2.6f, z, 0.18f, 5.2f, 0.18f, 0, 0x2E3033);
+            addBox(v, x, 5.0f, z, 0.55f, 1.35f, 0.4f, 0, 0x14181E);
+        }
+        // bus stops, road signs, bins, benches, hydrants along main road
+        for (int z = -75; z <= 75; z += 50) {
+            addBox(v, 9.2f, 1.5f, z, 0.14f, 3f, 0.14f, 0, 0x666666);
+            addBoxMaterial(v, 9.2f, 2.9f, z, 0.12f, 0.9f, 1.4f, 0, 0x3E6CBC, 1f, 12f);
+            addBox(v, 9.2f, 0.55f, z + 2.2f, 0.6f, 0.12f, 2.4f, 0, 0x7A5A3A); // bench
+            addBox(v, -9.2f, 0.5f, z + 6f, 0.65f, 1.0f, 0.65f, 0, 0x2E6B3A); // bin
+            addBox(v, -9.2f, 1.6f, z - 8f, 0.12f, 3.2f, 0.12f, 0, 0x666666);
+            addBoxMaterial(v, -9.2f, 3.0f, z - 8f, 0.1f, 0.8f, 1.6f, 0, 0xE09E34, 1f, 12f); // road sign
+            addBox(v, 9.2f, 0.4f, z - 14f, 0.4f, 0.8f, 0.4f, 0, 0xC02020); // hydrant
+        }
     }
 
     void buildCityLife() {
         Random rnd = new Random(20261223);
-        int[] carColors = {0x1A4DA6, 0x3A7CA5, 0x8A8F94, 0x2E7D5B, 0xB3B3B8};
+        int[] carColors = {0x1A4DA6, 0x3A7CA5, 0x8A8F94, 0x2E7D5B, 0xB3B3B8, 0xC0A030, 0x7030A0, 0xD06030};
         for (int i = 0; i < traffic.length; i++) {
             Traffic t = new Traffic();
-            t.x = (i % 2 == 0) ? -3.2f : 3.2f;
-            t.z = -88f + i * 35f;
+            t.horizontal = i >= 6;
             t.dir = (i % 2 == 0) ? 1f : -1f;
+            if (t.horizontal) { t.z = t.dir > 0 ? 3.0f : -3.0f; t.x = -95f + (i - 6) * 48f; }
+            else { t.x = t.dir > 0 ? -3.2f : 3.2f; t.z = -95f + i * 32f; }
             t.speed = 7f + rnd.nextFloat() * 4f;
             t.phase = rnd.nextFloat() * 10f;
             t.color = carColors[i % carColors.length];
@@ -387,6 +542,8 @@ public class MainActivity extends Activity {
 
     // ---------- save / load (SharedPreferences, mirrors LocalSaveSystem) ----------
     void loadGame() {
+        paused = false;
+        if (prefs.contains("paused")) prefs.edit().remove("paused").apply();
         if (!prefs.contains("money")) return;
         playerX = prefs.getFloat("px", playerX);
         playerZ = prefs.getFloat("pz", playerZ);
@@ -396,18 +553,32 @@ public class MainActivity extends Activity {
         carYaw = prefs.getFloat("carYaw", 0f);
         money = Math.max(0, prefs.getInt("money", 0));
         coinsCollected = prefs.getInt("coinsCollected", 0);
-        missionState = (int) clamp(prefs.getInt("missionState", 0), 0, 2);
+        missionState = (int) clamp(prefs.getInt("missionState", 0), 0, 4);
+        deliveryDestX = prefs.getFloat("deliveryDestX", 0f);
+        deliveryDestZ = prefs.getFloat("deliveryDestZ", 0f);
+        deliveryTimeLeft = Math.max(0f, prefs.getFloat("deliveryTimeLeft", 0f));
+        deliveryOfferDistance = Math.max(0f, prefs.getFloat("deliveryOfferDistance", 0f));
+        deliveriesDone = Math.max(0, prefs.getInt("deliveriesDone", 0));
+        wanted = (int) clamp(prefs.getInt("wanted", 0), 0, 5);
+        carHealth = clamp(prefs.getFloat("carHealth", 100f), 5f, 100f);
+        muted = prefs.getBoolean("muted", false);
+        if (missionState == 3 && deliveryTimeLeft <= 0f) missionState = 4;
         driving = prefs.getBoolean("driving", false);
         camYaw = driving ? carYaw : playerYaw;
     }
 
     void saveGame() {
         if (prefs == null) return;
-        prefs.edit()
+        prefs.edit().remove("paused")
             .putFloat("px", playerX).putFloat("pz", playerZ).putFloat("playerYaw", playerYaw)
             .putFloat("cx", carX).putFloat("cz", carZ).putFloat("carYaw", carYaw)
             .putInt("money", money).putInt("coinsCollected", coinsCollected)
             .putInt("missionState", missionState).putBoolean("driving", driving)
+            .putFloat("deliveryDestX", deliveryDestX).putFloat("deliveryDestZ", deliveryDestZ)
+            .putFloat("deliveryTimeLeft", deliveryTimeLeft)
+            .putFloat("deliveryOfferDistance", deliveryOfferDistance)
+            .putInt("deliveriesDone", deliveriesDone)
+            .putInt("wanted", wanted).putFloat("carHealth", carHealth).putBoolean("muted", muted)
             .apply();
     }
 
@@ -416,7 +587,31 @@ public class MainActivity extends Activity {
     String objectiveText() {
         if (missionState == 0) return "目标：上红色汽车";
         if (missionState == 1) return "目标：开到蓝色标记点";
-        return "任务完成：城市初探 ✓ 自由探索";
+        if (missionState == 3) return "送货：开到橙色光柱 剩余 " + (int) Math.ceil(Math.max(0f, deliveryTimeLeft)) + "s";
+        if (missionState == 4) return "送货超时：点右侧按钮重新接单";
+        return "自由探索 · 可接限时送货单（已完成 " + deliveriesDone + " 单）";
+    }
+
+    void acceptDelivery() {
+        if (missionState != 2 && missionState != 4) return;
+        float fromX = driving ? carX : playerX;
+        float fromZ = driving ? carZ : playerZ;
+        int start = (int) (Math.abs(time * 7f + money) % DROP_POINTS.length);
+        int best = start;
+        float bestDist = -1f;
+        for (int i = 0; i < DROP_POINTS.length; i++) {
+            int idx = (start + i) % DROP_POINTS.length;
+            float d = (float) Math.sqrt(dist2(fromX, fromZ, DROP_POINTS[idx][0], DROP_POINTS[idx][1]));
+            if (d > bestDist) { bestDist = d; best = idx; }
+            if (d >= 42f) { best = idx; bestDist = d; break; }
+        }
+        deliveryDestX = DROP_POINTS[best][0];
+        deliveryDestZ = DROP_POINTS[best][1];
+        deliveryOfferDistance = bestDist;
+        deliveryTimeLeft = clamp(bestDist / 7f + 24f, 30f, 105f);
+        missionState = 3;
+        showToast("已接单：限时 " + (int) deliveryTimeLeft + "s，送到橙色光柱");
+        saveGame();
     }
 
     // ---------- actions ----------
@@ -497,11 +692,34 @@ public class MainActivity extends Activity {
         if (driving) updateCar(dt); else updatePlayer(dt);
         updateTraffic(dt);
         updatePeds(dt);
+        updatePolice(dt);
+        updateRepair(dt);
+        if (hitCooldown > 0f) hitCooldown -= dt;
+        if (sound != null) sound.engine(driving ? carSpeedKph() : 0f, driving && !paused);
         updateCoins();
         if (missionState == 1 && driving && dist2(carX, carZ, 0f, 72f) < 25f) {
             missionState = 2;
-            showToast("任务完成！城市初探 ✓");
+            showToast("任务完成！可接限时送货单");
+                if (sound != null) sound.beep(880f, 0.18f);
             saveGame();
+        }
+        if (missionState == 3) {
+            deliveryTimeLeft -= dt;
+            if (deliveryTimeLeft <= 0f) {
+                deliveryTimeLeft = 0f;
+                missionState = 4;
+                showToast("送货超时，可重新接单");
+                saveGame();
+            } else if (driving && dist2(carX, carZ, deliveryDestX, deliveryDestZ) < 6.5f * 6.5f) {
+                int payout = Math.round(50f + deliveryOfferDistance * 2f + deliveryTimeLeft * 5f);
+                money += payout;
+                deliveriesDone++;
+                missionState = 2;
+                deliveryTimeLeft = 0f;
+                showToast("送货完成 +$" + payout + "（共 $" + money + "）");
+                if (sound != null) sound.beep(1174f, 0.22f);
+                saveGame();
+            }
         }
         updateCamera(dt);
     }
@@ -558,7 +776,9 @@ public class MainActivity extends Activity {
         forward *= dragF;
         lateral *= (float) Math.exp(-7.5f * dt);                  // grip
         float speed = (float) Math.sqrt(forward * forward + lateral * lateral);
-        if (speed > 22f) { forward *= 22f / speed; lateral *= 22f / speed; speed = 22f; }
+        float maxSpeed = carHealth < 35f ? 11f : carHealth < 65f ? 17f : 22f;
+        if (speed > maxSpeed) { forward *= maxSpeed / speed; lateral *= maxSpeed / speed; speed = maxSpeed; }
+        wheelAngle += forward * dt / 0.36f;
         if (forward < -8f) forward = -8f;
         carVx = fx * forward + rx * lateral;
         carVz = fz * forward + rz * lateral;
@@ -582,6 +802,7 @@ public class MainActivity extends Activity {
         if (hitF || hitR) {
             carX = (front[0] + rear[0]) / 2f;
             carZ = (front[1] + rear[1]) / 2f;
+            if (speed > 6f && hitCooldown <= 0f) damageCar(speed * 1.6f, false);
             carVx *= 0.35f; carVz *= 0.35f;
         }
         carX = clamp(carX, -112f, 112f);
@@ -593,10 +814,76 @@ public class MainActivity extends Activity {
                 float d = (float) Math.sqrt(d2);
                 carX = t.x + (carX - t.x) / d * 2.6f;
                 carZ = t.z + (carZ - t.z) / d * 2.6f;
+                if (speed > 4f && hitCooldown <= 0f) { damageCar(speed * 1.2f, true); addWanted(1); }
                 carVx *= 0.5f; carVz *= 0.5f;
             }
         }
+        for (Ped p : peds) {
+            if (dist2(carX, carZ, p.x, p.z) < 1.6f * 1.6f && speed > 3f && hitCooldown <= 0f) {
+                p.x += (p.x - carX) * 2.2f; p.z += (p.z - carZ) * 2.2f; p.pause = 1.2f;
+                damageCar(4f, true); addWanted(1);
+                showToast("撞到行人！警察来了");
+            }
+        }
         jumpQueued = false;
+    }
+
+    void damageCar(float amount, boolean crashSound) {
+        carHealth = clamp(carHealth - amount, 5f, 100f);
+        hitCooldown = 0.9f;
+        if (sound != null) sound.crash();
+        if (carHealth < 35f) showToast("车辆严重损坏，去加油站修理");
+    }
+
+    void addWanted(int stars) {
+        wanted = (int) clamp(wanted + stars, 0, 5);
+        wantedTimer = 0f;
+        if (!policeActive && wanted > 0) {
+            policeActive = true;
+            float a = deg2rad(camYaw);
+            policeX = clamp(carX - (float) Math.sin(a) * 45f, -105f, 105f);
+            policeZ = clamp(carZ - (float) Math.cos(a) * 45f, -105f, 105f);
+        }
+    }
+
+    void updatePolice(float dt) {
+        if (wanted <= 0) { policeActive = false; return; }
+        float tx = driving ? carX : playerX, tz = driving ? carZ : playerZ;
+        float dx = tx - policeX, dz = tz - policeZ;
+        float d = (float) Math.sqrt(dx * dx + dz * dz);
+        policeYaw = (float) Math.toDegrees(Math.atan2(dx, dz));
+        float sp = 13f + wanted * 2.2f;
+        if (d > 4.2f) { policeX += dx / d * sp * dt; policeZ += dz / d * sp * dt; }
+        float[] pp = {policeX, policeZ};
+        collideBuildings(pp, 1.0f); policeX = pp[0]; policeZ = pp[1];
+        float playerSpeed = driving ? carSpeedKph() / 3.6f : 3f;
+        if (d < 5.5f && playerSpeed < 2.5f) {
+            bustTimer += dt;
+            if (bustTimer > 2.2f) {
+                int fine = 60 * wanted;
+                money = Math.max(0, money - fine);
+                wanted = 0; bustTimer = 0f; policeActive = false;
+                carVx = 0f; carVz = 0f;
+                showToast("被警察拦停，罚款 $" + fine);
+                if (sound != null) sound.beep(392f, 0.3f);
+                saveGame();
+            }
+        } else bustTimer = Math.max(0f, bustTimer - dt);
+        wantedTimer += dt;
+        if (d > 70f && wantedTimer > 18f) {
+            wanted--; wantedTimer = 0f;
+            showToast(wanted > 0 ? "甩掉一部分警察，警星 " + wanted : "成功甩掉警察");
+            if (wanted <= 0) policeActive = false;
+        }
+    }
+
+    void updateRepair(float dt) {
+        // gas station repair bay at (-28, 28)
+        if (driving && carHealth < 100f && dist2(carX, carZ, -28f, 28f) < 7f * 7f
+                && carSpeedKph() < 8f) {
+            carHealth = clamp(carHealth + 22f * dt, 0f, 100f);
+            if (carHealth >= 100f) { showToast("车辆已修好"); saveGame(); }
+        }
     }
 
     void updateTraffic(float dt) {
@@ -605,12 +892,25 @@ public class MainActivity extends Activity {
             float sp = t.speed;
             float focusX = driving ? carX : playerX;
             float focusZ = driving ? carZ : playerZ;
-            float dz = focusZ - t.z;
-            if (Math.abs(focusX - t.x) < 3f && dz * t.dir > 0f && Math.abs(dz) < 12f)
-                sp *= clamp((Math.abs(dz) - 3f) / 9f, 0f, 1f);
-            t.z += t.dir * sp * dt;
-            if (t.z > 112f) t.z = -112f;
-            if (t.z < -112f) t.z = 112f;
+            // red light at central intersection
+            boolean red = (time % 12f) < 5f;
+            float along = t.horizontal ? t.x : t.z;
+            if (red && Math.abs(along) > 9f && Math.abs(along) < 17f
+                    && (t.dir > 0 ? along < 0 : along > 0)) sp *= 0.12f;
+            float dAlong = t.horizontal ? focusX - t.x : focusZ - t.z;
+            float dSide = t.horizontal ? focusZ - t.z : focusX - t.x;
+            if (Math.abs(dSide) < 3f && dAlong * t.dir > 0f && Math.abs(dAlong) < 12f)
+                sp *= clamp((Math.abs(dAlong) - 3f) / 9f, 0f, 1f);
+            if (t.horizontal) {
+                t.x += t.dir * sp * dt;
+                if (t.x > 112f) t.x = -112f;
+                if (t.x < -112f) t.x = 112f;
+            } else {
+                t.z += t.dir * sp * dt;
+                if (t.z > 112f) t.z = -112f;
+                if (t.z < -112f) t.z = 112f;
+            }
+            t.wheel += sp * dt / 0.36f;
         }
     }
 
@@ -641,6 +941,7 @@ public class MainActivity extends Activity {
                 coinsCollected |= (1 << i);
                 money += 25;
                 showToast("金币 +$25（共 $" + money + "）");
+                if (sound != null) sound.beep(1568f, 0.09f);
                 saveGame();
             }
         }
@@ -656,12 +957,89 @@ public class MainActivity extends Activity {
         float desiredX = tx - (float) Math.sin(yaw) * back;
         float desiredZ = tz - (float) Math.cos(yaw) * back;
         float desiredY = ty + (float) Math.sin(pitch) * dist + 0.8f;
+        // v1.2: pull the desired camera position in front of any building
+        // between the target and the camera, so wedging against a wall no
+        // longer puts the camera inside it (walking and driving alike).
+        clampCameraSegment(tx, ty, tz, desiredX, desiredY, desiredZ);
+        desiredX = camClampTmp[0]; desiredY = camClampTmp[1]; desiredZ = camClampTmp[2];
         if (!camInit) { camX = desiredX; camY = desiredY; camZ = desiredZ; camInit = true; }
         float k = clamp(dt * 7f, 0f, 1f);
         camX = lerp(camX, desiredX, k);
         camY = lerp(camY, desiredY, k);
         camZ = lerp(camZ, desiredZ, k);
+        // The smoothed position can still swing through a corner while the
+        // desired point is already clear; clamp the final segment too.
+        clampCameraSegment(tx, ty, tz, camX, camY, camZ);
+        camX = camClampTmp[0]; camY = camClampTmp[1]; camZ = camClampTmp[2];
         if (camY < 0.6f) camY = 0.6f;
+    }
+
+    /**
+     * Writes into camClampTmp the point on segment (ox,oy,oz)->(px,py,pz)
+     * closest to p that stays in front of the first building AABB the
+     * segment would enter. Buildings are square footprints (w x w, height h);
+     * the box is padded sideways for signs/parapets and the camera stops a
+     * margin before the face. A floor distance keeps the camera out of the
+     * player/car model in the tightest wedge; in open space the segment is
+     * returned unchanged.
+     */
+    void clampCameraSegment(float ox, float oy, float oz, float px, float py, float pz) {
+        float dx = px - ox, dy = py - oy, dz = pz - oz;
+        float segLen = (float) Math.sqrt(dx * dx + dy * dy + dz * dz);
+        camClampTmp[0] = px; camClampTmp[1] = py; camClampTmp[2] = pz;
+        if (segLen < 0.001f) return;
+        float hitT = 1f; // earliest entry, as a fraction of the segment
+        for (Building b : buildings) {
+            float hw = b.w * 0.5f + 0.22f;
+            float top = b.h + 0.35f;
+            float tMin = 0f, tMax = 1f;
+            if (Math.abs(dx) < 0.0001f) {
+                if (ox < b.x - hw || ox > b.x + hw) continue;
+            } else {
+                float t1 = (b.x - hw - ox) / dx, t2 = (b.x + hw - ox) / dx;
+                if (t1 > t2) { float tmp = t1; t1 = t2; t2 = tmp; }
+                if (t1 > tMin) tMin = t1;
+                if (t2 < tMax) tMax = t2;
+                if (tMin > tMax) continue;
+            }
+            if (Math.abs(dy) < 0.0001f) {
+                if (oy < 0f || oy > top) continue;
+            } else {
+                float t1 = (0f - oy) / dy, t2 = (top - oy) / dy;
+                if (t1 > t2) { float tmp = t1; t1 = t2; t2 = tmp; }
+                if (t1 > tMin) tMin = t1;
+                if (t2 < tMax) tMax = t2;
+                if (tMin > tMax) continue;
+            }
+            if (Math.abs(dz) < 0.0001f) {
+                if (oz < b.z - hw || oz > b.z + hw) continue;
+            } else {
+                float t1 = (b.z - hw - oz) / dz, t2 = (b.z + hw - oz) / dz;
+                if (t1 > t2) { float tmp = t1; t1 = t2; t2 = tmp; }
+                if (t1 > tMin) tMin = t1;
+                if (t2 < tMax) tMax = t2;
+                if (tMin > tMax) continue;
+            }
+            // tMin == 0 means the target already overlaps this padded box;
+            // ignore that building rather than collapsing the camera onto
+            // the target. Player/car collision keeps the target outside
+            // every padded box in normal play, so wedged-against-a-wall
+            // still registers here with tMin > 0.
+            if (tMin > 0f && tMin < hitT) hitT = tMin;
+        }
+        if (hitT >= 1f) return;
+        float allowed = hitT * segLen - 0.30f; // stop before the face
+        // Floor keeps the camera out of the model (walk: behind the torso;
+        // drive: above the roof) while still letting the wall win in the
+        // tightest wedge, where any residual penetration stays inside the
+        // 0.1 near plane instead of filling the screen with wall.
+        float floor = driving ? 1.15f : 0.45f;
+        if (allowed < floor) allowed = floor;
+        if (allowed >= segLen) return;
+        float t = allowed / segLen;
+        camClampTmp[0] = ox + dx * t;
+        camClampTmp[1] = oy + dy * t;
+        camClampTmp[2] = oz + dz * t;
     }
 
     float carSpeedKph() {
@@ -711,27 +1089,62 @@ public class MainActivity extends Activity {
     }
 
     // ---------- dynamic geometry ----------
-    void addCar(FloatList v, float x, float z, float yaw, int bodyColor, boolean playerCar) {
+    void addCar(FloatList v, float x, float z, float yaw, int bodyColor, boolean playerCar, float wheel) {
         // blob shadow
-        addBoxShade(v, x, 0.06f, z, 2.5f, 0.04f, 4.6f, yaw, 0x000000, 0.35f);
-        addBox(v, x, 0.62f, z, 2.1f, 0.65f, 4.1f, yaw, bodyColor);
+        addBoxShade(v, x, 0.06f, z, 2.5f, 0.04f, 4.2f, yaw, 0x000000, 0.35f);
+        addBox(v, x, 0.66f, z, 2.1f, 0.72f, 3.7f, yaw, bodyColor);
         float yr = deg2rad(yaw);
         float fx = (float) Math.sin(yr), fz = (float) Math.cos(yr);
         float rx = (float) Math.cos(yr), rz = (float) -Math.sin(yr);
-        // cabin slightly rear of centre
-        addBox(v, x - fx * 0.15f, 1.18f, z - fz * 0.15f, 1.55f, 0.62f, 1.9f, yaw, 0x212F3D);
-        // wheels
+        // layered body: hood, trunk, bumpers, grille, mirrors
+        addBox(v, x + fx * 1.28f, 0.94f, z + fz * 1.28f, 1.9f, 0.30f, 1.05f, yaw, bodyColor);
+        addBox(v, x - fx * 1.36f, 0.98f, z - fz * 1.36f, 1.9f, 0.36f, 0.8f, yaw, bodyColor);
+        addBox(v, x + fx * 1.92f, 0.42f, z + fz * 1.92f, 2.15f, 0.34f, 0.22f, yaw, 0x22262C);
+        addBox(v, x - fx * 1.92f, 0.42f, z - fz * 1.92f, 2.15f, 0.34f, 0.22f, yaw, 0x22262C);
+        addBox(v, x + fx * 1.88f, 0.74f, z + fz * 1.88f, 1.1f, 0.3f, 0.1f, yaw, 0x14181E);
         for (int sx = -1; sx <= 1; sx += 2)
-            for (int sz = -1; sz <= 1; sz += 2)
-                addBox(v, x + rx * sx * 1.02f + fx * sz * 1.35f, 0.36f,
-                        z + rz * sx * 1.02f + fz * sz * 1.35f,
+            addBox(v, x + rx * sx * 1.12f + fx * 0.75f, 1.22f, z + rz * sx * 1.12f + fz * 0.75f,
+                    0.22f, 0.18f, 0.3f, yaw, bodyColor);
+        // cabin + glass band + roof
+        addBox(v, x - fx * 0.12f, 1.26f, z - fz * 0.12f, 1.58f, 0.74f, 1.75f, yaw, 0x212F3D);
+        addBox(v, x - fx * 0.12f, 1.66f, z - fz * 0.12f, 1.48f, 0.12f, 1.58f, yaw, bodyColor);
+        // wheels + hubcaps
+        for (int sx = -1; sx <= 1; sx += 2)
+            for (int sz = -1; sz <= 1; sz += 2) {
+                addBox(v, x + rx * sx * 1.02f + fx * sz * 1.22f, 0.36f,
+                        z + rz * sx * 1.02f + fz * sz * 1.22f,
                         0.28f, 0.72f, 0.72f, yaw, 0x0A0A0A);
+                addBox(v, x + rx * sx * 1.17f + fx * sz * 1.22f, 0.36f,
+                        z + rz * sx * 1.17f + fz * sz * 1.22f,
+                        0.06f, 0.38f, 0.38f, yaw, 0xB8BDC4);
+                // rotating spokes (offset dots around hub)
+                for (int k = 0; k < 2; k++) {
+                    float a = wheel + k * 3.14159f;
+                    float oy = (float) Math.sin(a) * 0.24f;
+                    float of = (float) Math.cos(a) * 0.24f;
+                    addBox(v, x + rx * sx * 1.21f + fx * (sz * 1.22f + of), 0.36f + oy,
+                            z + rz * sx * 1.21f + fz * (sz * 1.22f + of),
+                            0.05f, 0.16f, 0.16f, yaw, 0xE8ECF0);
+                }
+            }
         // headlights + taillights
         for (int sx = -1; sx <= 1; sx += 2) {
-            addBox(v, x + rx * sx * 0.72f + fx * 2.06f, 0.72f,
-                    z + rz * sx * 0.72f + fz * 2.06f, 0.42f, 0.22f, 0.08f, yaw, 0xFFF2B0);
-            addBox(v, x + rx * sx * 0.72f - fx * 2.06f, 0.72f,
-                    z + rz * sx * 0.72f - fz * 2.06f, 0.42f, 0.22f, 0.08f, yaw, 0xC02020);
+            addBox(v, x + rx * sx * 0.72f + fx * 1.86f, 0.74f,
+                    z + rz * sx * 0.72f + fz * 1.86f, 0.46f, 0.26f, 0.08f, yaw, nightLightFactor() > 0.3f ? 0xFFFFFF : 0xFFF2B0);
+            addBox(v, x + rx * sx * 0.72f - fx * 1.86f, 0.74f,
+                    z + rz * sx * 0.72f - fz * 1.86f, 0.46f, 0.26f, 0.08f, yaw, nightLightFactor() > 0.3f ? 0xFF2222 : 0xC02020);
+        }
+        float nf = nightLightFactor();
+        if (nf > 0.15f) {
+            for (int sx = -1; sx <= 1; sx += 2)
+                addBoxShade(v, x + rx * sx * 0.72f + fx * 5.2f, 0.55f,
+                        z + rz * sx * 0.72f + fz * 5.2f, 1.1f, 0.5f, 6.2f, yaw, 0xFFE9A8, 0.13f * nf);
+        }
+        if (bodyColor == 0xF2F2F2) { // police lightbar flashing
+            boolean phase = ((int) (time * 4f) % 2) == 0;
+            addBox(v, x - rx * 0.4f, 1.82f, z - rz * 0.4f, 0.7f, 0.22f, 0.4f, yaw, phase ? 0xFF2222 : 0x661111);
+            addBox(v, x + rx * 0.4f, 1.82f, z + rz * 0.4f, 0.7f, 0.22f, 0.4f, yaw, phase ? 0x2244FF : 0x111166);
+            addBox(v, x, 0.98f, z, 2.14f, 0.3f, 3.74f, yaw, 0x1A2A6E);
         }
         if (playerCar && !driving) {
             // floating marker above parked player car
@@ -758,6 +1171,10 @@ public class MainActivity extends Activity {
                 0.2f, 0.68f, 0.24f, yaw, shirt);
         addBox(v, x + rx * 0.42f + fx * swing, y + 1.14f, z + rz * 0.42f + fz * swing,
                 0.2f, 0.68f, 0.24f, yaw, shirt);
+        addBox(v, x - rx * 0.16f + fx * (swing + 0.08f), y + 0.07f, z - rz * 0.16f + fz * (swing + 0.08f),
+                0.26f, 0.14f, 0.4f, yaw, 0xE8E8E8);
+        addBox(v, x + rx * 0.16f + fx * (-swing + 0.08f), y + 0.07f, z + rz * 0.16f + fz * (-swing + 0.08f),
+                0.26f, 0.14f, 0.4f, yaw, 0xE8E8E8);
         // head + cap
         addBox(v, x, y + 1.78f, z, 0.42f, 0.46f, 0.42f, yaw, 0xE8B98A);
         addBox(v, x + fx * 0.05f, y + 2.04f, z + fz * 0.05f, 0.48f, 0.14f, 0.52f, yaw, 0x1C2733);
@@ -766,7 +1183,11 @@ public class MainActivity extends Activity {
     FloatList buildDynamic() {
         FloatList v = new FloatList();
         // mission checkpoint
-        if (missionState != 2) {
+        if (missionState == 3) {
+            float pulse = 3.4f + (float) Math.sin(time * 3f) * 0.25f;
+            addBoxShade(v, deliveryDestX, 0.16f, deliveryDestZ, pulse * 2f, 0.22f, pulse * 2f, time * 20f, 0xFF9E1C, 0.80f);
+            addBoxShade(v, deliveryDestX, 8f, deliveryDestZ, 1.1f, 16f, 1.1f, time * 45f, 0xFF9E1C, 0.35f);
+        } else if (missionState < 2) {
             float pulse = 3.2f + (float) Math.sin(time * 2f) * 0.22f;
             addBoxShade(v, 0f, 0.16f, 72f, pulse * 2f, 0.22f, pulse * 2f, time * 20f, 0x1ABFFF, 0.75f);
             addBoxShade(v, 0f, 7f, 72f, 0.7f, 14f, 0.7f, time * 45f, 0x1ABFFF, 0.30f);
@@ -779,10 +1200,37 @@ public class MainActivity extends Activity {
                     0.75f, 0.75f, 0.12f, time * 140f + i * 40f, 0xFFD23F);
         }
         for (Traffic t : traffic)
-            addCar(v, t.x, t.z, t.dir > 0 ? 0f : 180f, t.color, false);
+            addCar(v, t.x, t.z, t.horizontal ? (t.dir > 0 ? 90f : -90f) : (t.dir > 0 ? 0f : 180f),
+                    t.color, false, t.wheel);
+        if (policeActive) addCar(v, policeX, policeZ, policeYaw, 0xF2F2F2, false, time * 8f);
+        // traffic lights cycle
+        boolean redPhase = (time % 12f) < 5f;
+        boolean yellowPhase = !redPhase && (time % 12f) < 6f;
+        for (int sx = -1; sx <= 1; sx += 2) for (int sz = -1; sz <= 1; sz += 2) {
+            float lx = sx * 8.2f, lz = sz * 8.2f;
+            addBox(v, lx, 5.45f, lz, 0.34f, 0.34f, 0.46f, 0, redPhase ? 0xFF2222 : 0x441111);
+            addBox(v, lx, 5.0f, lz, 0.34f, 0.34f, 0.46f, 0, yellowPhase ? 0xFFC020 : 0x443311);
+            addBox(v, lx, 4.55f, lz, 0.34f, 0.34f, 0.46f, 0, (!redPhase && !yellowPhase) ? 0x22DD55 : 0x114411);
+        }
+        // repair marker at gas station
+        if (carHealth < 100f) {
+            float pulse = 2.6f + (float) Math.sin(time * 3f) * 0.2f;
+            addBoxShade(v, -28f, 0.14f, 28f, pulse * 2f, 0.18f, pulse * 2f, time * 20f, 0x22DD88, 0.55f);
+        }
         for (Ped p : peds)
             addPerson(v, p.x, 0f, p.z, p.yaw, p.color, p.walkPhase, p.pause <= 0f);
-        addCar(v, carX, carZ, carYaw, 0xA61F1A, true);
+        addCar(v, carX, carZ, carYaw, 0xA61F1A, true, wheelAngle);
+        if (carHealth < 65f) { // damage smoke
+            float yr2 = deg2rad(carYaw);
+            float hfx = (float) Math.sin(yr2), hfz = (float) Math.cos(yr2);
+            for (int i = 0; i < 5; i++) {
+                float ph = (time * 0.9f + i * 0.2f) % 1f;
+                float sz2 = 0.35f + ph * 0.9f;
+                addBoxShade(v, carX + hfx * 1.7f + (float) Math.sin(time * 2f + i) * 0.2f,
+                        1.1f + ph * 2.2f, carZ + hfz * 1.7f, sz2, sz2, sz2, time * 40f + i * 30f,
+                        carHealth < 35f ? 0x222222 : 0x777777, 0.35f * (1f - ph));
+            }
+        }
         if (!driving) {
             boolean moving = Math.abs(joyX) > 0.08f || Math.abs(joyY) > 0.08f;
             addPerson(v, playerX, playerY, playerZ, playerYaw, 0x1F6FEB, walkPhase, moving);
@@ -790,14 +1238,104 @@ public class MainActivity extends Activity {
         return v;
     }
 
+    // ---------- procedural texture atlas (4x4 tiles, 1024px) ----------
+    Bitmap makeAtlas() {
+        Bitmap bmp = Bitmap.createBitmap(1024, 1024, Bitmap.Config.ARGB_8888);
+        Canvas c = new Canvas(bmp);
+        Paint pt = new Paint();
+        Random r = new Random(42);
+        // tiles 0-3 building facades (light grayscale so palette colour multiplies)
+        int[] facadeBase = {0xFFD8DCE2, 0xFFE2D8C8, 0xFFDCC8BC, 0xFFC4CCD4};
+        for (int tile = 0; tile < 4; tile++) {
+            int ox = (tile % 4) * 256, oy = (tile / 4) * 256;
+            pt.setColor(facadeBase[tile]); c.drawRect(ox, oy, ox + 256, oy + 256, pt);
+            for (int i = 0; i < 900; i++) {
+                int g = 165 + r.nextInt(70);
+                pt.setColor(Color.rgb(g, g, g));
+                float sx = ox + r.nextInt(254), sy = oy + r.nextInt(254);
+                c.drawRect(sx, sy, sx + 2, sy + 2, pt);
+            }
+            pt.setColor(0x55000000);
+            for (int y = 0; y <= 256; y += 32) c.drawRect(ox, oy + y, ox + 256, oy + y + 2, pt);
+            for (int x = 0; x <= 256; x += 64) c.drawRect(ox + x, oy, ox + x + 2, oy + 256, pt);
+            if (tile == 2) { pt.setColor(0x33000000);
+                for (int y = 16; y < 256; y += 32) c.drawRect(ox, oy + y, ox + 256, oy + y + 1, pt); }
+        }
+        // tile4 asphalt, 5 sidewalk, 6 grass
+        int[][] groundTiles = {{4, 0xFF3A3E46}, {5, 0xFFB9BDC2}, {6, 0xFF5E7A52}};
+        for (int[] gt : groundTiles) {
+            int ox = (gt[0] % 4) * 256, oy = (gt[0] / 4) * 256;
+            pt.setColor(gt[1]); c.drawRect(ox, oy, ox + 256, oy + 256, pt);
+            for (int i = 0; i < 2600; i++) {
+                int v = r.nextInt(50) - 25;
+                int base = gt[1];
+                pt.setColor(Color.rgb(clamp255(((base >> 16) & 255) + v),
+                        clamp255(((base >> 8) & 255) + v), clamp255((base & 255) + v)));
+                float x = ox + r.nextInt(254), y = oy + r.nextInt(254);
+                c.drawRect(x, y, x + 2, y + 2, pt);
+            }
+            if (gt[0] == 5) { pt.setColor(0x66000000);
+                c.drawRect(ox, oy, ox + 256, oy + 3, pt); c.drawRect(ox, oy, ox + 3, oy + 256, pt);
+                c.drawRect(ox, oy + 128, ox + 256, oy + 131, pt); c.drawRect(ox + 128, oy, ox + 131, oy + 256, pt); }
+            if (gt[0] == 6) { pt.setColor(0xFF4A6A42);
+                for (int i = 0; i < 500; i++) { float x = ox + r.nextInt(256), y = oy + r.nextInt(256);
+                    c.drawLine(x, y, x + 2, y - 6, pt); } }
+        }
+        // tile7 sign (white, vertex colour tints), 11 storefront, 12 parking, 10 roof, 15 white
+        { int ox = 3 * 256, oy = 256;
+          pt.setColor(0xFFF4F4F4); c.drawRect(ox, oy, ox + 256, oy + 256, pt);
+          pt.setColor(0xFF222222);
+          for (int i = 0; i < 4; i++) c.drawRect(ox + 24, oy + 36 + i * 52, ox + 150 + r.nextInt(70), oy + 62 + i * 52, pt);
+          pt.setColor(0xFFFFFFFF); c.drawCircle(ox + 205, oy + 55, 30, pt); }
+        { int ox = 3 * 256, oy = 512;
+          pt.setColor(0xFF2A3644); c.drawRect(ox, oy, ox + 256, oy + 256, pt);
+          pt.setColor(0xFFFFD98A);
+          for (int i = 0; i < 3; i++) c.drawRect(ox + 18 + i * 82, oy + 50, ox + 82 + i * 82, oy + 205, pt);
+          pt.setColor(0xFF8A5A2A); c.drawRect(ox, oy, ox + 256, oy + 34, pt);
+          pt.setColor(0xFF3A2A1A);
+          for (int i = 0; i < 3; i++) c.drawRect(ox + 48 + i * 82, oy + 50, ox + 54 + i * 82, oy + 205, pt); }
+        { int ox = 0, oy = 768;
+          pt.setColor(0xFF34383F); c.drawRect(ox, oy, ox + 256, oy + 256, pt);
+          pt.setColor(0xFFF0E6B0);
+          for (int x = 8; x < 256; x += 62) c.drawRect(ox + x, oy + 18, ox + x + 6, oy + 238, pt);
+          pt.setColor(0xFFD8D8D8); c.drawRect(ox, oy + 18, ox + 256, oy + 24, pt); }
+        { int ox = 2 * 256, oy = 512;
+          pt.setColor(0xFF9AA0A6); c.drawRect(ox, oy, ox + 256, oy + 256, pt);
+          pt.setColor(0x44000000);
+          for (int i = 0; i <= 256; i += 42) { c.drawRect(ox + i, oy, ox + i + 2, oy + 256, pt);
+              c.drawRect(ox, oy + i, ox + 256, oy + i + 2, pt); } }
+        // tile8 lit window, 9 dark window
+        { int ox = 0, oy = 512;
+          LinearGradient grad = new LinearGradient(ox, oy, ox, oy + 256, 0xFFFFE9B0, 0xFFFFBE5A, Shader.TileMode.CLAMP);
+          pt.setShader(grad); c.drawRect(ox, oy, ox + 256, oy + 256, pt); pt.setShader(null);
+          pt.setColor(0xFF5A4632); c.drawRect(ox, oy, ox + 256, oy + 16, pt);
+          c.drawRect(ox, oy + 240, ox + 256, oy + 256, pt);
+          c.drawRect(ox, oy, ox + 16, oy + 256, pt); c.drawRect(ox + 240, oy, ox + 256, oy + 256, pt);
+          c.drawRect(ox + 122, oy, ox + 134, oy + 256, pt);
+          pt.setColor(0x66FFFFFF); c.drawRect(ox + 30, oy + 30, ox + 90, oy + 120, pt); }
+        { int ox = 256, oy = 512;
+          LinearGradient grad = new LinearGradient(ox, oy, ox + 256, oy + 256, 0xFF7FA8C8, 0xFF2E4258, Shader.TileMode.CLAMP);
+          pt.setShader(grad); c.drawRect(ox, oy, ox + 256, oy + 256, pt); pt.setShader(null);
+          pt.setColor(0xFF3A3F46); c.drawRect(ox, oy, ox + 256, oy + 16, pt);
+          c.drawRect(ox, oy + 240, ox + 256, oy + 256, pt);
+          c.drawRect(ox, oy, ox + 16, oy + 256, pt); c.drawRect(ox + 240, oy, ox + 256, oy + 256, pt);
+          c.drawRect(ox + 122, oy, ox + 134, oy + 256, pt);
+          pt.setColor(0x33FFFFFF);
+          c.drawRect(ox + 28, oy + 28, ox + 104, oy + 228, pt);
+          c.drawRect(ox + 148, oy + 28, ox + 196, oy + 228, pt); }
+        pt.setColor(0xFFFFFFFF); c.drawRect(768, 768, 1024, 1024, pt);
+        return bmp;
+    }
+    static int clamp255(int v) { return v < 0 ? 0 : v > 255 ? 255 : v; }
+
     // ---------- OpenGL renderer ----------
     class Renderer implements GLSurfaceView.Renderer {
-        int program, aPos, aColor, aMaterial, uMVP, uView, uFogColor, uLight;
+        int program, aPos, aColor, aMaterial, aUv, uMVP, uView, uFogColor, uLight, uTex, atlasTex;
         int uFogNear, uFogFar, uNightFactor, uDayFactor, uDuskFactor, uNightWeight;
         int uAsphalt, uSidewalk, uGround, uRoof;
         final int[] uBuilding = new int[4];
         int staticVbo, dynamicVbo, staticCount;
-        int skyProgram, skyVbo, skyPosition, uSkyTop, uSkyHorizon;
+        int skyProgram, skyVbo, skyPosition, uSkyTop, uSkyHorizon, uSkyNight, uSkyTime;
         float aspect = 1.7f;
         long lastNs = 0;
         final float[] proj = new float[16];
@@ -806,14 +1344,15 @@ public class MainActivity extends Activity {
         FloatBuffer dynBuf, glowBuf;
 
         final String VERT =
-            "attribute vec3 aPos; attribute vec4 aColor; attribute float aMaterial;\n" +
+            "attribute vec3 aPos; attribute vec4 aColor; attribute float aMaterial; attribute vec2 aUv;\n" +
             "uniform mat4 uMVP; uniform mat4 uView;\n" +
-            "varying vec4 vColor; varying float vDepth; varying float vMaterial; varying float vWorldY;\n" +
+            "varying vec4 vColor; varying float vDepth; varying float vMaterial; varying float vWorldY; varying vec2 vUv;\n" +
             "void main(){ gl_Position = uMVP * vec4(aPos,1.0);\n" +
-            " vColor = aColor; vMaterial = aMaterial; vWorldY = aPos.y; vDepth = -(uView * vec4(aPos,1.0)).z; }";
+            " vColor = aColor; vMaterial = aMaterial; vWorldY = aPos.y; vUv = aUv; vDepth = -(uView * vec4(aPos,1.0)).z; }";
         final String FRAG =
             "precision mediump float;\n" +
-            "varying vec4 vColor; varying float vDepth; varying float vMaterial; varying float vWorldY;\n" +
+            "varying vec4 vColor; varying float vDepth; varying float vMaterial; varying float vWorldY; varying vec2 vUv;\n" +
+            "uniform sampler2D uTex;\n" +
             "uniform vec3 uFogColor; uniform float uLight; uniform float uFogNear; uniform float uFogFar;\n" +
             "uniform float uNightFactor; uniform float uDayFactor; uniform float uDuskFactor; uniform float uNightWeight;\n" +
             "uniform vec3 uBuilding0; uniform vec3 uBuilding1; uniform vec3 uBuilding2; uniform vec3 uBuilding3;\n" +
@@ -830,7 +1369,7 @@ public class MainActivity extends Activity {
             " else if(vMaterial > 7.5 && vMaterial < 8.5) { float side = floor(fract(vMaterial)*10.0+0.1); float parity = mod(floor(fract(vMaterial)*20.0+0.1),2.0);\n" +
             " vec3 d = (side < 0.5 || (side > 1.5 && side < 2.5)) ? vec3(0.4784,0.6588,0.8314) : vec3(0.3294,0.4549,0.5804);\n" +
             " vec3 s = (side < 0.5 || (side > 1.5 && side < 2.5)) ? vec3(0.4392,0.3765,0.4941) : vec3(0.2667,0.2431,0.3373);\n" +
-            " float v = parity > 0.5 ? 1.06 : 0.94; vec3 nightTint = mix(vec3(0.0863,0.1176,0.2039), vColor.rgb, uNightFactor);\n" +
+            " float v = parity > 0.5 ? 1.06 : 0.94; vec3 nightTint = mix(vec3(0.0863,0.1176,0.2039), vColor.rgb * 2.6, uNightFactor);\n" +
             " base = d*v*uDayFactor + s*v*uDuskFactor + nightTint*uNightWeight; }\n" +
             " else if(vMaterial > 8.5 && vMaterial < 9.5) { float side = floor(fract(vMaterial)*10.0+0.1); float parity = mod(floor(fract(vMaterial)*20.0+0.1),2.0);\n" +
             " vec3 d = (side < 0.5 || (side > 1.5 && side < 2.5)) ? vec3(0.4784,0.6588,0.8314) : vec3(0.3294,0.4549,0.5804);\n" +
@@ -839,13 +1378,30 @@ public class MainActivity extends Activity {
             " else if(vMaterial > 9.5 && vMaterial < 10.5) base = vColor.rgb;\n" +
             " else if(vMaterial > 10.5 && vMaterial < 11.5) base = uRoof * vColor.rgb;\n" +
             " float f = clamp((vDepth - uFogNear) / max(1.0, uFogFar - uFogNear), 0.0, 1.0);\n" +
-            " vec3 c = mix(base * uLight, uFogColor, f); gl_FragColor = vec4(c, vColor.a); }";
+            " float lm = (vMaterial > 7.5 && vMaterial < 8.5) ? max(uLight, 1.15) : uLight;\n" +
+            " vec3 tex = texture2D(uTex, vUv).rgb;\n" +
+            " float texAmt = (vMaterial > 0.5 && vMaterial < 14.5) ? 1.0 : 0.0;\n" +
+            " vec3 lit = base * lm * mix(vec3(1.0), tex * 1.25, texAmt);\n" +
+            " vec3 c = mix(lit, uFogColor, f); gl_FragColor = vec4(c, vColor.a); }";
         final String SKY_VERT =
-            "attribute vec2 aPosition; varying float vHeight;\n" +
-            "void main(){ vHeight = (aPosition.y + 1.0) * 0.5; gl_Position = vec4(aPosition, 1.0, 1.0); }";
+            "attribute vec2 aPosition; varying float vHeight; varying vec2 vPos;\n" +
+            "void main(){ vHeight = (aPosition.y + 1.0) * 0.5; vPos = aPosition * 0.5 + 0.5; gl_Position = vec4(aPosition, 1.0, 1.0); }";
         final String SKY_FRAG =
-            "precision mediump float; varying float vHeight; uniform vec3 uSkyTop; uniform vec3 uSkyHorizon;\n" +
-            "void main(){ float t = smoothstep(0.0, 1.0, vHeight); gl_FragColor = vec4(mix(uSkyHorizon, uSkyTop, t), 1.0); }";
+            "precision mediump float; varying float vHeight; varying vec2 vPos;\n" +
+            "uniform vec3 uSkyTop; uniform vec3 uSkyHorizon; uniform float uSkyNight; uniform float uSkyTime;\n" +
+            "float hash(vec2 p){ return fract(sin(dot(p, vec2(127.1,311.7))) * 43758.5453); }\n" +
+            "void main(){ float t = smoothstep(0.0, 1.0, vHeight); vec3 col = mix(uSkyHorizon, uSkyTop, t);\n" +
+            " vec2 grid = floor(vPos * vec2(90.0, 55.0)); float h = hash(grid);\n" +
+            " vec2 f = fract(vPos * vec2(90.0, 55.0)) - 0.5;\n" +
+            " float star = smoothstep(0.16, 0.0, length(f)) * step(0.985, h);\n" +
+            " float tw = 0.7 + 0.3 * sin(uSkyTime * 3.0 + h * 40.0);\n" +
+            " col += vec3(1.0, 0.98, 0.9) * star * tw * uSkyNight * smoothstep(0.25, 0.7, vHeight);\n" +
+            " vec2 mp = vPos - vec2(0.62, 0.72); mp.x *= 1.9;\n" +
+            " float moon = smoothstep(0.055, 0.048, length(mp));\n" +
+            " float crater = smoothstep(0.02, 0.012, length(mp - vec2(0.015, 0.01))) * 0.25;\n" +
+            " col = mix(col, vec3(0.92, 0.94, 0.98) * (1.0 - crater), moon * uSkyNight);\n" +
+            " col += vec3(0.25, 0.28, 0.4) * smoothstep(0.16, 0.05, length(mp)) * 0.35 * uSkyNight;\n" +
+            " gl_FragColor = vec4(col, 1.0); }";
 
         int compile(int type, String src) {
             int sh = GLES20.glCreateShader(type);
@@ -866,6 +1422,20 @@ public class MainActivity extends Activity {
             aPos = GLES20.glGetAttribLocation(program, "aPos");
             aColor = GLES20.glGetAttribLocation(program, "aColor");
             aMaterial = GLES20.glGetAttribLocation(program, "aMaterial");
+            aUv = GLES20.glGetAttribLocation(program, "aUv");
+            uTex = GLES20.glGetUniformLocation(program, "uTex");
+            int[] texIds = new int[1];
+            GLES20.glGenTextures(1, texIds, 0);
+            atlasTex = texIds[0];
+            GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, atlasTex);
+            GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_MIN_FILTER, GLES20.GL_LINEAR_MIPMAP_LINEAR);
+            GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_MAG_FILTER, GLES20.GL_LINEAR);
+            GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_WRAP_S, GLES20.GL_CLAMP_TO_EDGE);
+            GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_WRAP_T, GLES20.GL_CLAMP_TO_EDGE);
+            Bitmap atlas = makeAtlas();
+            GLUtils.texImage2D(GLES20.GL_TEXTURE_2D, 0, atlas, 0);
+            GLES20.glGenerateMipmap(GLES20.GL_TEXTURE_2D);
+            atlas.recycle();
             uMVP = GLES20.glGetUniformLocation(program, "uMVP");
             uView = GLES20.glGetUniformLocation(program, "uView");
             uFogColor = GLES20.glGetUniformLocation(program, "uFogColor");
@@ -892,6 +1462,8 @@ public class MainActivity extends Activity {
             skyPosition = GLES20.glGetAttribLocation(skyProgram, "aPosition");
             uSkyTop = GLES20.glGetUniformLocation(skyProgram, "uSkyTop");
             uSkyHorizon = GLES20.glGetUniformLocation(skyProgram, "uSkyHorizon");
+            uSkyNight = GLES20.glGetUniformLocation(skyProgram, "uSkyNight");
+            uSkyTime = GLES20.glGetUniformLocation(skyProgram, "uSkyTime");
 
             int[] bufs = new int[3];
             GLES20.glGenBuffers(3, bufs, 0);
@@ -901,7 +1473,7 @@ public class MainActivity extends Activity {
             sb.put(staticVerts.a, 0, staticVerts.n).position(0);
             GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, staticVbo);
             GLES20.glBufferData(GLES20.GL_ARRAY_BUFFER, staticVerts.n * 4, sb, GLES20.GL_STATIC_DRAW);
-            staticCount = staticVerts.n / 8;
+            staticCount = staticVerts.n / 10;
             dynBuf = ByteBuffer.allocateDirect(1 << 20)
                     .order(ByteOrder.nativeOrder()).asFloatBuffer();
             glowBuf = ByteBuffer.allocateDirect(1 << 18)
@@ -927,6 +1499,8 @@ public class MainActivity extends Activity {
             GLES20.glUseProgram(skyProgram);
             uniformColor(uSkyTop, top);
             uniformColor(uSkyHorizon, horizon);
+            GLES20.glUniform1f(uSkyNight, nightLightFactor());
+            GLES20.glUniform1f(uSkyTime, time);
             GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, skyVbo);
             GLES20.glEnableVertexAttribArray(skyPosition);
             GLES20.glVertexAttribPointer(skyPosition, 2, GLES20.GL_FLOAT, false, 8, 0);
@@ -941,23 +1515,26 @@ public class MainActivity extends Activity {
             GLES20.glEnableVertexAttribArray(aPos);
             GLES20.glEnableVertexAttribArray(aColor);
             GLES20.glEnableVertexAttribArray(aMaterial);
-            GLES20.glVertexAttribPointer(aPos, 3, GLES20.GL_FLOAT, false, 32, 0);
-            GLES20.glVertexAttribPointer(aColor, 4, GLES20.GL_FLOAT, false, 32, 12);
-            GLES20.glVertexAttribPointer(aMaterial, 1, GLES20.GL_FLOAT, false, 32, 28);
+            GLES20.glEnableVertexAttribArray(aUv);
+            GLES20.glVertexAttribPointer(aPos, 3, GLES20.GL_FLOAT, false, 40, 0);
+            GLES20.glVertexAttribPointer(aColor, 4, GLES20.GL_FLOAT, false, 40, 12);
+            GLES20.glVertexAttribPointer(aMaterial, 1, GLES20.GL_FLOAT, false, 40, 28);
+            GLES20.glVertexAttribPointer(aUv, 2, GLES20.GL_FLOAT, false, 40, 32);
             GLES20.glDrawArrays(GLES20.GL_TRIANGLES, 0, count);
             GLES20.glDisableVertexAttribArray(aPos);
             GLES20.glDisableVertexAttribArray(aColor);
             GLES20.glDisableVertexAttribArray(aMaterial);
+            GLES20.glDisableVertexAttribArray(aUv);
         }
 
         void applyPalette(float[] w) {
             uniformColor(uFogColor, blendRgb(0xB0D4F0, 0xD67A56, 0x202244, w));
             int[] day = {0x8492A4, 0xB2A898, 0x947A72, 0x5C7086};
             int[] dusk = {0x686076, 0x9A7A68, 0x805852, 0x484862};
-            int[] night = {0x343E58, 0x443E4C, 0x3A303E, 0x263048};
+            int[] night = {0x4A5878, 0x5E5464, 0x52424E, 0x3A4664};
             for (int i = 0; i < 4; i++) uniformColor(uBuilding[i], blendRgb(day[i], dusk[i], night[i], w));
-            uniformColor(uAsphalt, blendRgb(0x444850, 0x3E3640, 0x222630, w));
-            uniformColor(uSidewalk, blendRgb(0x9EA2A8, 0x8A7670, 0x484C5C, w));
+            uniformColor(uAsphalt, blendRgb(0x444850, 0x3E3640, 0x303644, w));
+            uniformColor(uSidewalk, blendRgb(0x9EA2A8, 0x8A7670, 0x62687A, w));
             uniformColor(uGround, blendRgb(0x50694E, 0x5D4C4B, 0x1C2334, w));
             uniformColor(uRoof, blendRgb(0x6C727A, 0x5C5258, 0x2C303E, w));
             GLES20.glUniform1f(uFogNear, 55f*w[0] + 45f*w[1] + 35f*w[2]);
@@ -966,7 +1543,7 @@ public class MainActivity extends Activity {
             GLES20.glUniform1f(uDuskFactor, w[1]);
             GLES20.glUniform1f(uNightWeight, w[2]);
             GLES20.glUniform1f(uNightFactor, nightLightFactor());
-            GLES20.glUniform1f(uLight, 1.00f*w[0] + 0.84f*w[1] + 0.58f*w[2]);
+            GLES20.glUniform1f(uLight, 1.00f*w[0] + 0.90f*w[1] + 0.80f*w[2]); // v1.1 brighter night ambient
         }
 
         public void onDrawFrame(GL10 gl) {
@@ -982,6 +1559,9 @@ public class MainActivity extends Activity {
             drawSky(blendRgb(0x4E92E0, 0x343066, 0x0C122A, weights),
                     blendRgb(0xB0D4F0, 0xEE804E, 0x24264A, weights));
             GLES20.glUseProgram(program);
+            GLES20.glActiveTexture(GLES20.GL_TEXTURE0);
+            GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, atlasTex);
+            GLES20.glUniform1i(uTex, 0);
             applyPalette(weights);
 
             float tx = driving ? carX : playerX;
@@ -1004,7 +1584,7 @@ public class MainActivity extends Activity {
             GLES20.glBufferData(GLES20.GL_ARRAY_BUFFER, dyn.n * 4, dynBuf, GLES20.GL_DYNAMIC_DRAW);
             GLES20.glEnable(GLES20.GL_BLEND);
             GLES20.glBlendFunc(GLES20.GL_SRC_ALPHA, GLES20.GL_ONE_MINUS_SRC_ALPHA);
-            drawBuffer(dynamicVbo, dyn.n / 8);
+            drawBuffer(dynamicVbo, dyn.n / 10);
             GLES20.glDisable(GLES20.GL_BLEND);
 
             FloatList glow = buildLampGlow(nightLightFactor);
@@ -1016,11 +1596,71 @@ public class MainActivity extends Activity {
                 GLES20.glEnable(GLES20.GL_BLEND);
                 GLES20.glBlendFunc(GLES20.GL_SRC_ALPHA, GLES20.GL_ONE);
                 GLES20.glDepthMask(false);
-                drawBuffer(dynamicVbo, glow.n / 8);
+                drawBuffer(dynamicVbo, glow.n / 10);
                 GLES20.glDepthMask(true);
                 GLES20.glDisable(GLES20.GL_BLEND);
             }
             if (overlay != null) overlay.postInvalidateOnAnimation();
+        }
+    }
+
+    // ---------- procedural audio (AudioTrack synth) ----------
+    class SoundEngine {
+        AudioTrack track;
+        Thread thread;
+        volatile boolean running = false;
+        volatile float engineKph = 0f;
+        volatile boolean engineOn = false;
+        volatile float beepFreq = 0f, beepLeft = 0f;
+        volatile float crashLeft = 0f;
+        void start() {
+            if (running) return;
+            running = true;
+            thread = new Thread(new Runnable() {
+                public void run() { loop(); }
+            });
+            thread.setDaemon(true);
+            thread.start();
+        }
+        void stop() {
+            running = false;
+            if (track != null) { try { track.stop(); track.release(); } catch (Exception e) {} track = null; }
+        }
+        void engine(float kph, boolean on) { engineKph = kph; engineOn = on; }
+        void beep(float freq, float seconds) { if (!muted) { beepFreq = freq; beepLeft = seconds; } }
+        void crash() { if (!muted) crashLeft = 0.22f; }
+        void loop() {
+            int rate = 22050;
+            int minBuf = AudioTrack.getMinBufferSize(rate, AudioFormat.CHANNEL_OUT_MONO,
+                    AudioFormat.ENCODING_PCM_16BIT);
+            track = new AudioTrack(AudioManager.STREAM_MUSIC, rate, AudioFormat.CHANNEL_OUT_MONO,
+                    AudioFormat.ENCODING_PCM_16BIT, Math.max(minBuf, 4096), AudioTrack.MODE_STREAM);
+            track.play();
+            short[] buf = new short[1024];
+            double phase = 0, beepPhase = 0;
+            java.util.Random noise = new java.util.Random(7);
+            while (running) {
+                for (int i = 0; i < buf.length; i++) {
+                    double sample = 0;
+                    if (!muted && engineOn) {
+                        double f = 55 + engineKph * 2.4;
+                        phase += 2 * Math.PI * f / rate;
+                        sample += (Math.sin(phase) * 0.5 + Math.sin(phase * 2.02) * 0.25
+                                + (noise.nextFloat() - 0.5f) * 0.08) * 0.20;
+                    }
+                    if (beepLeft > 0) {
+                        beepPhase += 2 * Math.PI * beepFreq / rate;
+                        sample += Math.sin(beepPhase) * 0.30 * Math.min(1f, beepLeft * 8f);
+                        beepLeft -= 1f / rate;
+                    }
+                    if (crashLeft > 0) {
+                        sample += (noise.nextFloat() - 0.5f) * 0.9 * Math.min(1f, crashLeft * 5f);
+                        crashLeft -= 1f / rate;
+                    }
+                    buf[i] = (short) (clamp((float) sample, -1f, 1f) * 32767);
+                }
+                if (track != null) track.write(buf, 0, buf.length);
+            }
         }
     }
 
@@ -1033,8 +1673,9 @@ public class MainActivity extends Activity {
         int joyPointer = -1;
         // button ids
         static final int B_ENTER = 1, B_ACTION = 2, B_SECOND = 3, B_RESET = 4, B_PAUSE = 5,
-                B_RESUME = 6, B_SAVE = 7;
-        final RectF[] btn = new RectF[8];
+                B_RESUME = 6, B_SAVE = 7, B_DELIVERY = 8, B_MUTE = 9, B_SETTINGS = 10;
+        final RectF[] btn = new RectF[11];
+        final RectF pausePanel = new RectF();
 
         OverlayView(Context c) {
             super(c);
@@ -1043,19 +1684,39 @@ public class MainActivity extends Activity {
 
         void layoutButtons(int w, int h) {
             float s = Math.min(w, h);
-            float pad = s * 0.035f;
-            joyR = s * 0.16f;
+            float pad = s * 0.030f;
+            joyR = s * 0.12f; // diameter = 24% of short side
             joyCx = pad + joyR;
             joyCy = h - pad - joyR;
             if (joyPointer < 0) { knobX = joyCx; knobY = joyCy; }
-            float bw = s * 0.30f, bh = s * 0.17f;
-            btn[B_ENTER].set(w - pad - bw, h - pad - bh, w - pad, h - pad);
-            btn[B_ACTION].set(w - pad - bw, h - pad - bh * 2.25f, w - pad, h - pad - bh * 1.25f);
-            btn[B_SECOND].set(w - pad - bw * 2.15f, h - pad - bh, w - pad - bw * 1.15f, h - pad);
-            btn[B_RESET].set(w * 0.44f, pad + s * 0.10f, w * 0.44f + s * 0.24f, pad + s * 0.10f + bh * 0.8f);
-            btn[B_PAUSE].set(w - pad - s * 0.13f, pad, w - pad, pad + s * 0.13f);
-            btn[B_RESUME].set(w * 0.36f, h * 0.42f, w * 0.64f, h * 0.42f + bh);
-            btn[B_SAVE].set(w * 0.36f, h * 0.42f + bh * 1.3f, w * 0.64f, h * 0.42f + bh * 2.3f);
+            float main = s * 0.15f, sub = s * 0.12f, gap = s * 0.018f;
+            float mainCx = w - pad - main / 2f;
+            float mainCy = h - pad - main / 2f;
+            btn[B_ENTER].set(mainCx - main / 2f, mainCy - main / 2f, mainCx + main / 2f, mainCy + main / 2f);
+            float actCy = mainCy - main / 2f - gap - sub / 2f;
+            btn[B_ACTION].set(mainCx - sub / 2f, actCy - sub / 2f, mainCx + sub / 2f, actCy + sub / 2f);
+            float secCx = mainCx - main / 2f - gap - sub / 2f;
+            btn[B_SECOND].set(secCx - sub / 2f, mainCy - sub / 2f, secCx + sub / 2f, mainCy + sub / 2f);
+            float delW = s * 0.22f, delH = s * 0.075f;
+            btn[B_DELIVERY].set(w - pad - delW, actCy - sub / 2f - gap - delH,
+                    w - pad, actCy - sub / 2f - gap);
+            float pause = s * 0.09f;
+            btn[B_PAUSE].set(w - pad - pause, pad, w - pad, pad + pause);
+            btn[B_MUTE].set(w - pad - pause * 2f - gap, pad, w - pad - pause - gap, pad + pause);
+            float map = s * 0.24f;
+            float resetH = s * 0.07f;
+            float resetTop = pad + pause + gap + map + gap;
+            btn[B_RESET].set(w - pad - map, resetTop, w - pad, resetTop + resetH);
+            // Gemini pause panel: 58%S panel, 46%S x 9.2%S buttons, shared by draw + touch
+            float panelW = s * 0.58f, panelH = s * 0.54f;
+            pausePanel.set(w / 2f - panelW / 2f, h / 2f - panelH / 2f,
+                    w / 2f + panelW / 2f, h / 2f + panelH / 2f);
+            float bw = s * 0.46f, bh = s * 0.092f, bgap = s * 0.026f;
+            float by = pausePanel.top + s * 0.155f;
+            btn[B_RESUME].set(w / 2f - bw / 2f, by, w / 2f + bw / 2f, by + bh);
+            btn[B_SAVE].set(w / 2f - bw / 2f, by + bh + bgap, w / 2f + bw / 2f, by + bh * 2f + bgap);
+            btn[B_SETTINGS].set(w / 2f - bw / 2f, by + (bh + bgap) * 2f,
+                    w / 2f + bw / 2f, by + (bh + bgap) * 2f + bh);
         }
 
         String btnLabel(int id) {
@@ -1064,17 +1725,29 @@ public class MainActivity extends Activity {
                 case B_ACTION: return driving ? "油门" : "跳跃";
                 case B_SECOND: return driving ? "刹车/倒车" : "疾跑";
                 case B_RESET: return "重置车辆";
+                case B_DELIVERY: return missionState == 4 ? "重新接单" : "接送货单";
                 case B_PAUSE: return paused ? "▶" : "❚❚";
+                case B_MUTE: return muted ? "静音" : "音效";
                 case B_RESUME: return "继续游戏";
                 case B_SAVE: return "保存进度";
+                case B_SETTINGS: return muted ? "设置：音效关" : "设置：音效开";
                 default: return "";
             }
         }
 
         boolean btnVisible(int id) {
-            if (paused) return id == B_RESUME || id == B_SAVE || id == B_PAUSE;
-            if (id == B_RESET) return driving;
-            return id >= B_ENTER && id <= B_PAUSE;
+            if (paused) return id == B_RESUME || id == B_SAVE || id == B_SETTINGS || id == B_PAUSE;
+            // v1.2: explicit whitelist. The old "B_ENTER..B_MUTE" range also
+            // covered B_RESUME/B_SAVE, so the pause buttons were drawn (and
+            // tappable) mid-screen while not paused.
+            switch (id) {
+                case B_ENTER: case B_ACTION: case B_SECOND:
+                case B_PAUSE: case B_MUTE:
+                    return true;
+                case B_RESET: return driving;
+                case B_DELIVERY: return missionState == 2 || missionState == 4;
+                default: return false; // B_RESUME/B_SAVE/B_SETTINGS: pause only
+            }
         }
 
         boolean btnHeld(int id) {
@@ -1088,22 +1761,38 @@ public class MainActivity extends Activity {
             if (w == 0) return;
             layoutButtons(w, h);
             float s = Math.min(w, h);
-            float pad = s * 0.035f;
+            float pad = s * 0.030f;
 
             // top-left status panel
             paint.setStyle(Paint.Style.FILL);
             paint.setColor(0x99000000);
-            canvas.drawRoundRect(new RectF(pad, pad, w * 0.62f, pad + s * 0.17f), 18, 18, paint);
+            canvas.drawRoundRect(new RectF(pad, pad, pad + Math.min(w * 0.46f, s * 1.02f), pad + s * 0.138f), 14, 14, paint);
             paint.setColor(0xFFFFFFFF);
-            paint.setTextSize(s * 0.052f);
+            paint.setTextSize(s * 0.042f);
             paint.setFakeBoldText(true);
-            canvas.drawText("MetroRift v0.3   $" + money, pad + 18, pad + s * 0.065f, paint);
+            canvas.drawText("MetroRift v1.2   $" + money, pad + 16, pad + s * 0.044f, paint);
             paint.setFakeBoldText(false);
-            paint.setTextSize(s * 0.045f);
+            paint.setTextSize(s * 0.036f);
             paint.setColor(0xFFFFD23F);
             String obj = objectiveText();
             if (driving) obj += "   " + Math.round(carSpeedKph()) + " km/h";
-            canvas.drawText(obj, pad + 18, pad + s * 0.135f, paint);
+            canvas.drawText(obj, pad + 16, pad + s * 0.086f, paint);
+            if (wanted > 0) {
+                paint.setTextSize(s * 0.052f);
+                paint.setColor(0xFFFF4040);
+                StringBuilder stars = new StringBuilder();
+                for (int i = 0; i < 5; i++) stars.append(i < wanted ? "★" : "☆");
+                canvas.drawText(stars.toString(), pad + s * 0.62f, pad + s * 0.055f, paint);
+            }
+            // vehicle health bar
+            float barX = pad + 16, barY = pad + s * 0.104f, barW = s * 0.34f, barH = s * 0.022f;
+            paint.setColor(0xAA222222);
+            canvas.drawRoundRect(new RectF(barX, barY, barX + barW, barY + barH), 6, 6, paint);
+            paint.setColor(carHealth > 65f ? 0xFF22DD88 : carHealth > 35f ? 0xFFFFC020 : 0xFFFF4040);
+            canvas.drawRoundRect(new RectF(barX, barY, barX + barW * carHealth / 100f, barY + barH), 6, 6, paint);
+            paint.setTextSize(s * 0.028f);
+            paint.setColor(0xFFFFFFFF);
+            canvas.drawText("车辆 " + Math.round(carHealth) + "%", barX + barW + 10, barY + barH, paint);
 
             drawMinimap(canvas, w, h, s, pad);
 
@@ -1127,14 +1816,16 @@ public class MainActivity extends Activity {
             for (int id = 1; id < btn.length; id++) {
                 if (!btnVisible(id)) continue;
                 RectF r = btn[id];
-                paint.setColor(btnHeld(id) ? 0xCC1F6FEB : 0x88000000);
-                canvas.drawRoundRect(r, 22, 22, paint);
+                paint.setColor(btnHeld(id) ? 0xCC1F6FEB
+                        : (id == B_DELIVERY ? 0xB35A3200 : 0x80101420));
+                float radius = Math.min(r.width(), r.height()) / 2f;
+                canvas.drawRoundRect(r, radius, radius, paint);
                 paint.setStyle(Paint.Style.STROKE);
-                paint.setColor(0xAAFFFFFF);
-                canvas.drawRoundRect(r, 22, 22, paint);
+                paint.setColor(0x88FFFFFF);
+                canvas.drawRoundRect(r, radius, radius, paint);
                 paint.setStyle(Paint.Style.FILL);
                 paint.setColor(0xFFFFFFFF);
-                paint.setTextSize(Math.min(s * 0.055f, r.width() * 0.30f));
+                paint.setTextSize(Math.min(s * 0.040f, r.width() * 0.26f));
                 paint.setTextAlign(Paint.Align.CENTER);
                 Paint.FontMetrics fm = paint.getFontMetrics();
                 canvas.drawText(btnLabel(id), r.centerX(),
@@ -1164,21 +1855,45 @@ public class MainActivity extends Activity {
             paint.setTextAlign(Paint.Align.LEFT);
 
             if (paused) {
-                paint.setColor(0x99000000);
+                // dim everything, then panel + buttons drawn last (on top, same rects as touch)
+                paint.setStyle(Paint.Style.FILL);
+                paint.setColor(0xB3000000);
                 canvas.drawRect(0, 0, w, h, paint);
+                paint.setColor(0xF0141B26);
+                canvas.drawRoundRect(pausePanel, s * 0.035f, s * 0.035f, paint);
+                paint.setStyle(Paint.Style.STROKE);
+                paint.setStrokeWidth(2.5f);
+                paint.setColor(0x66FFFFFF);
+                canvas.drawRoundRect(pausePanel, s * 0.035f, s * 0.035f, paint);
+                paint.setStyle(Paint.Style.FILL);
                 paint.setColor(0xFFFFFFFF);
-                paint.setTextSize(s * 0.09f);
+                paint.setTextSize(s * 0.062f);
                 paint.setFakeBoldText(true);
                 paint.setTextAlign(Paint.Align.CENTER);
-                canvas.drawText("已暂停", w / 2f, h * 0.34f, paint);
+                canvas.drawText("已暂停", w / 2f, pausePanel.top + s * 0.095f, paint);
                 paint.setFakeBoldText(false);
+                int[] pauseBtns = {B_RESUME, B_SAVE, B_SETTINGS};
+                for (int id : pauseBtns) {
+                    RectF r = btn[id];
+                    paint.setColor(id == B_RESUME ? 0xFF1F6FEB : 0xFF232D3A);
+                    canvas.drawRoundRect(r, s * 0.028f, s * 0.028f, paint);
+                    paint.setStyle(Paint.Style.STROKE);
+                    paint.setColor(0x88FFFFFF);
+                    canvas.drawRoundRect(r, s * 0.028f, s * 0.028f, paint);
+                    paint.setStyle(Paint.Style.FILL);
+                    paint.setColor(0xFFFFFFFF);
+                    paint.setTextSize(s * 0.040f);
+                    Paint.FontMetrics fm2 = paint.getFontMetrics();
+                    canvas.drawText(btnLabel(id), r.centerX(),
+                            r.centerY() - (fm2.ascent + fm2.descent) / 2f, paint);
+                }
                 paint.setTextAlign(Paint.Align.LEFT);
             }
         }
 
         void drawMinimap(Canvas canvas, int w, int h, float s, float pad) {
-            float map = clamp(s * 0.34f, 110f, 190f);
-            float mx = w - map - pad, my = pad + s * 0.16f;
+            float map = s * 0.24f;
+            float mx = w - map - pad, my = pad + s * 0.09f + s * 0.018f;
             paint.setStyle(Paint.Style.FILL);
             paint.setColor(0x990E141B);
             canvas.drawRoundRect(new RectF(mx, my, mx + map, my + map), 16, 16, paint);
@@ -1194,12 +1909,21 @@ public class MainActivity extends Activity {
                 if ((coinsCollected & (1 << i)) != 0) continue;
                 canvas.drawCircle(cx + COIN_SPOTS[i][0] * scale, cy - COIN_SPOTS[i][1] * scale, 3.5f, paint);
             }
-            if (missionState != 2) {
+            if (missionState < 2) {
                 paint.setColor(0xFF1ABFFF);
                 canvas.drawCircle(cx, cy - 72f * scale, 7f, paint);
+            } else if (missionState == 3) {
+                paint.setColor(0xFFFF9E1C);
+                canvas.drawCircle(cx + deliveryDestX * scale, cy - deliveryDestZ * scale, 7f, paint);
             }
             paint.setColor(0xFFFF4040);
             canvas.drawCircle(cx + carX * scale, cy - carZ * scale, 6f, paint);
+            if (policeActive) {
+                paint.setColor(((int) (time * 4f) % 2) == 0 ? 0xFF2244FF : 0xFFFF2222);
+                canvas.drawCircle(cx + policeX * scale, cy - policeZ * scale, 7f, paint);
+            }
+            paint.setColor(0xFF22DD88);
+            canvas.drawCircle(cx - 28f * scale, cy - 28f * scale, 5f, paint); // repair
             paint.setColor(0xFFFFFFFF);
             float px = driving ? carX : playerX, pz = driving ? carZ : playerZ;
             canvas.drawCircle(cx + px * scale, cy - pz * scale, 5f, paint);
@@ -1220,10 +1944,20 @@ public class MainActivity extends Activity {
                     if (driving) brakeHeld = true; else sprintHeld = true;
                     break;
                 case B_RESET: resetVehicle(); break;
-                case B_PAUSE: paused = !paused; if (paused) saveGame(); break;
-                case B_RESUME: paused = false; break;
-                case B_SAVE: saveGame(); showToast("已保存"); paused = false; break;
+                case B_DELIVERY: acceptDelivery(); break;
+                case B_PAUSE: paused = !paused; clearHeldInputs(); if (paused) saveGame(); break;
+                case B_MUTE: muted = !muted; showToast(muted ? "已静音" : "音效已开启"); saveGame(); break;
+                case B_RESUME: paused = false; clearHeldInputs(); break;
+                case B_SAVE: saveGame(); showToast("已保存"); paused = false; clearHeldInputs(); break;
+                case B_SETTINGS: muted = !muted; saveGame(); break;
             }
+        }
+
+        void clearHeldInputs() {
+            gasHeld = false; brakeHeld = false; sprintHeld = false;
+            joyX = 0f; joyY = 0f; joyPointer = -1;
+            knobX = joyCx; knobY = joyCy;
+            pointerRole.clear(); pointerLast.clear();
         }
 
         void releaseButton(int id) {
@@ -1238,6 +1972,19 @@ public class MainActivity extends Activity {
             int idx = e.getActionIndex();
             int pid = e.getPointerId(idx);
             float x = e.getX(idx), y = e.getY(idx);
+            if (paused) {
+                // v1.1: pause menu handled first, before pointer-role allocation,
+                // so joystick/look roles can never swallow pause buttons.
+                if (action == MotionEvent.ACTION_DOWN
+                        || action == MotionEvent.ACTION_POINTER_DOWN) {
+                    int[] pauseBtns = {B_RESUME, B_SAVE, B_SETTINGS, B_PAUSE};
+                    for (int id : pauseBtns) {
+                        if (btn[id].contains(x, y)) { pressButton(id); break; }
+                    }
+                }
+                invalidate();
+                return true; // underlying HUD/joystick never responds while paused
+            }
             switch (action) {
                 case MotionEvent.ACTION_DOWN:
                 case MotionEvent.ACTION_POINTER_DOWN: {
@@ -1245,7 +1992,7 @@ public class MainActivity extends Activity {
                     for (int id = 1; id < btn.length; id++) {
                         if (btnVisible(id) && btn[id].contains(x, y)) { role = id; break; }
                     }
-                    if (role == -2 && joyPointer < 0
+                    if (role == -2 && !paused && joyPointer < 0
                             && dist2(x, y, joyCx, joyCy) < (joyR * 1.6f) * (joyR * 1.6f)) {
                         role = -1;
                         joyPointer = pid;

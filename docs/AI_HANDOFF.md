@@ -320,3 +320,8 @@ If a tool-size limit forced a short file in an intermediate commit, treat `main`
 | TrafficVehicleAI | flashHz | 6 |
 | PedestrianAI | scareDuration | 1.6 |
 | PedestrianAI | fastApproachSpeed | 8 |
+
+### 2026-12-24 — Muse (lead), native v0.4–v1.2 source sync
+- Native line driven directly by lead per owner pace directive; v0.4 windows/HUD/delivery+24 coins, v1.0 one-shot (texture atlas, shadows, stars/moon, models/animation, districts, gas station/parking/skybridge, traffic 10/peds 24, police, damage/repair, procedural audio), v1.1 atlas V-flip + pause touch/persistence fixes (device-verified pause + delivery loop, $937), v1.2 ghost pause buttons whitelist + camera building-collision clamp (device verdict pending).
+- Unity line parked by owner 2026-12-24 (no UNITY_LICENSE); focus native.
+- Files: MetroRift_Native_Android/src/com/metrorift/mobile/MainActivity.java, build.sh (1.2/12). Signing key never in repo; lead builds APKs.
