@@ -325,3 +325,11 @@ If a tool-size limit forced a short file in an intermediate commit, treat `main`
 - Native line driven directly by lead per owner pace directive; v0.4 windows/HUD/delivery+24 coins, v1.0 one-shot (texture atlas, shadows, stars/moon, models/animation, districts, gas station/parking/skybridge, traffic 10/peds 24, police, damage/repair, procedural audio), v1.1 atlas V-flip + pause touch/persistence fixes (device-verified pause + delivery loop, $937), v1.2 ghost pause buttons whitelist + camera building-collision clamp (device verdict pending).
 - Unity line parked by owner 2026-12-24 (no UNITY_LICENSE); focus native.
 - Files: MetroRift_Native_Android/src/com/metrorift/mobile/MainActivity.java, build.sh (1.2/12). Signing key never in repo; lead builds APKs.
+
+
+## 2026-12-24 — ChatGPT 原生性能分支（基线 6a71951，待验收）
+- 文件：MetroRift_Native_Android/src/com/metrorift/mobile/MainActivity.java；docs/AI_HANDOFF.md（仅追加）。
+- 已改：buildDynamic 复用 FloatList 并清零 n；行人更新复用 Random；paletteWeights 复用3元素数组；applyPalette 三个 int[4] 改为 Renderer 常量；片元着色器仅对原有 texAmt=1 材质采样，其他材质用0.8保证乘1.25结果为1。
+- 静态源码计数（非运行时）：buildDynamic 每调用显式分配 FloatList + 初始 float[8192] 从1+1降至0+0（扩容仍可能发生）；paletteWeights float[3] 1→0；applyPalette int[4] 3→0；行人更新 Random 1→0。blendRgb 等仍可能分配，未声称全帧零分配。
+- VBO：本次未改 glBufferData、几何顶点数、上传字节数；动态/灯光仍各自上传 dyn.n*4 / glow.n*4，前后相同；未实测。交通10、行人24数量不变；没有完成交通计算优化或几何缓存。纹理分支理论跳过非纹理材质采样，GPU实际收益未知。
+- 未测：APK未编译，未真机、FPS、GC、视觉回归、着色器驱动兼容测试。已知风险：共享 scratch 依赖渲染线程串行；条件纹理采样可能因驱动分支无收益；Random 序列行为可能变化；动态数组扩容仍分配。建议组长编译后重点测昼夜切换、灯光、交通行人、帧时间与画面一致性。不要将静态计数当作Profiler结果。
