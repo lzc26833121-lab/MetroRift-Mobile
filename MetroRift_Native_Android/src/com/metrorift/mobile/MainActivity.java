@@ -72,6 +72,11 @@ public class MainActivity extends Activity {
     final FloatList staticVerts = new FloatList();
     final FloatList lampGlowVerts = new FloatList();
     final FloatList dynamicVerts = new FloatList();
+    final FloatList buildingShadows = new FloatList();
+    final FloatList idlePlayerMesh = new FloatList();
+    boolean idlePlayerValid;
+    float idleX, idleY, idleZ, idleYaw;
+    void appendVerts(FloatList dst, FloatList src) { int needed=dst.n+src.n; if(needed>dst.a.length){ float[] next=new float[Math.max(needed,dst.a.length*2)]; System.arraycopy(dst.a,0,next,0,dst.n); dst.a=next; } System.arraycopy(src.a,0,dst.a,dst.n,src.n); dst.n=needed; }
     final Random pedRandom = new Random();
     int dynamicBeforeLights;
     int trafficLightPhase() { return (time % 12f) < 5f ? 0 : (time % 12f) < 6f ? 1 : 2; }
@@ -391,8 +396,10 @@ public class MainActivity extends Activity {
                 float w = industrial ? 11f + rnd.nextFloat() * 3f : 7f + rnd.nextFloat() * 5f;
                 int paletteId = industrial ? 4 : commercial ? 1 + (buildingIndex % 2)
                         : 2 + (buildingIndex % 2); // residential warm / commercial cool / industrial grey
-                // fake contact shadow / AO slab at building foot
-                addBoxShade(v, px + 1.2f, 0.045f, pz + 1.2f, w + 3.4f, 0.05f, w + 3.4f, 0, 0x000000, 0.28f);
+                // Directional ground projection: L=(-.45,.82,.35), bounded by building height.
+                float shiftX = h * 0.45f / 0.82f, shiftZ = -h * 0.35f / 0.82f;
+                addBoxShade(buildingShadows, px + shiftX * 0.5f, 0.14f, pz + shiftZ * 0.5f,
+                        w + Math.abs(shiftX), 0.02f, w + Math.abs(shiftZ), 0, 0x182238, 0.16f);
                 addBuildingBox(v, px, h * 0.5f, pz, w, h, w, 0, paletteId);
                 addBuildingWindows(v, px, pz, w, h, buildingIndex++);
                 addBoxMaterial(v, px, h + 0.25f, pz, w * 0.55f, 0.5f, w * 0.55f, 0, 0xFFFFFF, 1f, 11f); // roof palette
@@ -1241,7 +1248,12 @@ public class MainActivity extends Activity {
         }
         if (!driving) {
             boolean moving = Math.abs(joyX) > 0.08f || Math.abs(joyY) > 0.08f;
-            addPerson(v, playerX, playerY, playerZ, playerYaw, 0x1F6FEB, walkPhase, moving);
+            if (moving || !idlePlayerValid || idleX != playerX || idleY != playerY || idleZ != playerZ || idleYaw != playerYaw) {
+                idlePlayerMesh.clear();
+                addPerson(idlePlayerMesh, playerX, playerY, playerZ, playerYaw, 0x1F6FEB, walkPhase, moving);
+                idleX=playerX; idleY=playerY; idleZ=playerZ; idleYaw=playerYaw; idlePlayerValid=!moving;
+            }
+            appendVerts(v, idlePlayerMesh);
         }
         return v;
     }
@@ -1342,7 +1354,8 @@ public class MainActivity extends Activity {
         int uFogNear, uFogFar, uNightFactor, uDayFactor, uDuskFactor, uNightWeight;
         int uAsphalt, uSidewalk, uGround, uRoof;
         final int[] uBuilding = new int[4];
-        int staticVbo, dynamicVbo, staticCount, lightVbo, lightPhaseCount;
+        int staticVbo, dynamicVbo, staticCount, lightVbo, lightPhaseCount, shadowVbo, shadowCount, glowVbo;
+        int dynamicCapacity, glowCapacity;
         int skyProgram, skyVbo, skyPosition, uSkyTop, uSkyHorizon, uSkyNight, uSkyTime;
         float aspect = 1.7f;
         long lastNs = 0;
@@ -1473,9 +1486,15 @@ public class MainActivity extends Activity {
             uSkyNight = GLES20.glGetUniformLocation(skyProgram, "uSkyNight");
             uSkyTime = GLES20.glGetUniformLocation(skyProgram, "uSkyTime");
 
-            int[] bufs = new int[4];
-            GLES20.glGenBuffers(4, bufs, 0);
-            staticVbo = bufs[0]; dynamicVbo = bufs[1]; skyVbo = bufs[2]; lightVbo = bufs[3];
+            int[] bufs = new int[6];
+            GLES20.glGenBuffers(6, bufs, 0);
+            staticVbo = bufs[0]; dynamicVbo = bufs[1]; skyVbo = bufs[2]; lightVbo = bufs[3]; shadowVbo=bufs[4]; glowVbo=bufs[5];
+            FloatBuffer sh=ByteBuffer.allocateDirect(buildingShadows.n*4).order(ByteOrder.nativeOrder()).asFloatBuffer();
+            sh.put(buildingShadows.a,0,buildingShadows.n).position(0);
+            GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER,shadowVbo);
+            GLES20.glBufferData(GLES20.GL_ARRAY_BUFFER,buildingShadows.n*4,sh,GLES20.GL_STATIC_DRAW);
+            shadowCount=buildingShadows.n/10;
+            dynamicCapacity=glowCapacity=0;
             FloatBuffer sb = ByteBuffer.allocateDirect(staticVerts.n * 4)
                     .order(ByteOrder.nativeOrder()).asFloatBuffer();
             sb.put(staticVerts.a, 0, staticVerts.n).position(0);
@@ -1528,6 +1547,12 @@ public class MainActivity extends Activity {
         }
 
         void drawBuffer(int vbo, int count) { drawBuffer(vbo, 0, count); }
+        int uploadDynamic(int vbo, FloatBuffer data, int bytes, int capacity) {
+            GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER,vbo);
+            if(bytes>capacity){ int next=1; while(next<bytes) next*=2; capacity=next; GLES20.glBufferData(GLES20.GL_ARRAY_BUFFER,capacity,null,GLES20.GL_DYNAMIC_DRAW); }
+            if(bytes>0) GLES20.glBufferSubData(GLES20.GL_ARRAY_BUFFER,0,bytes,data);
+            return capacity;
+        }
         void drawBuffer(int vbo, int first, int count) {
             if (count <= 0) return;
             GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, vbo);
@@ -1595,12 +1620,17 @@ public class MainActivity extends Activity {
             GLES20.glDisable(GLES20.GL_BLEND);
             GLES20.glDepthMask(true);
             drawBuffer(staticVbo, staticCount);
+            GLES20.glEnable(GLES20.GL_BLEND);
+            GLES20.glBlendFunc(GLES20.GL_SRC_ALPHA,GLES20.GL_ONE_MINUS_SRC_ALPHA);
+            GLES20.glDepthMask(false);
+            drawBuffer(shadowVbo,shadowCount);
+            GLES20.glDepthMask(true);
+            GLES20.glDisable(GLES20.GL_BLEND);
 
             FloatList dyn = buildDynamic();
-            dynBuf.clear();
-            dynBuf.put(dyn.a, 0, dyn.n).position(0);
-            GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, dynamicVbo);
-            GLES20.glBufferData(GLES20.GL_ARRAY_BUFFER, dyn.n * 4, dynBuf, GLES20.GL_DYNAMIC_DRAW);
+            if(dyn.n>dynBuf.capacity()) dynBuf=ByteBuffer.allocateDirect(dyn.n*4).order(ByteOrder.nativeOrder()).asFloatBuffer();
+            dynBuf.clear(); dynBuf.put(dyn.a,0,dyn.n).position(0);
+            dynamicCapacity=uploadDynamic(dynamicVbo,dynBuf,dyn.n*4,dynamicCapacity);
             GLES20.glEnable(GLES20.GL_BLEND);
             GLES20.glBlendFunc(GLES20.GL_SRC_ALPHA, GLES20.GL_ONE_MINUS_SRC_ALPHA);
             drawBuffer(dynamicVbo, 0, dynamicBeforeLights);
@@ -1610,14 +1640,13 @@ public class MainActivity extends Activity {
 
             FloatList glow = buildLampGlow(nightLightFactor);
             if (glow.n > 0) {
-                glowBuf.clear();
-                glowBuf.put(glow.a, 0, glow.n).position(0);
-                GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, dynamicVbo);
-                GLES20.glBufferData(GLES20.GL_ARRAY_BUFFER, glow.n * 4, glowBuf, GLES20.GL_DYNAMIC_DRAW);
+                if(glow.n>glowBuf.capacity()) glowBuf=ByteBuffer.allocateDirect(glow.n*4).order(ByteOrder.nativeOrder()).asFloatBuffer();
+                glowBuf.clear(); glowBuf.put(glow.a,0,glow.n).position(0);
+                glowCapacity=uploadDynamic(glowVbo,glowBuf,glow.n*4,glowCapacity);
                 GLES20.glEnable(GLES20.GL_BLEND);
                 GLES20.glBlendFunc(GLES20.GL_SRC_ALPHA, GLES20.GL_ONE);
                 GLES20.glDepthMask(false);
-                drawBuffer(dynamicVbo, glow.n / 10);
+                drawBuffer(glowVbo, glow.n / 10);
                 GLES20.glDepthMask(true);
                 GLES20.glDisable(GLES20.GL_BLEND);
             }
