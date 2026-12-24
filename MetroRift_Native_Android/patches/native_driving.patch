@@ -1,1 +1,64 @@
-PLACEHOLDER
+--- a/MetroRift_Native_Android/src/com/metrorift/mobile/MainActivity.java
++++ b/MetroRift_Native_Android/src/com/metrorift/mobile/MainActivity.java
+@@ -72,12 +72,78 @@
+     final FloatList staticVerts = new FloatList();
+     final FloatList lampGlowVerts = new FloatList();
+ 
+-    static class Traffic { float x, z, dir, speed, phase; int color; boolean horizontal; float wheel; }
++    static class Traffic { float x, z, dir, speed, phase, baseSpeed; int color; boolean horizontal; float wheel; float startled; }
+     final Traffic[] traffic = new Traffic[10];
+ 
+-    static class Ped { float x, z, dest, pause, speed, yaw; boolean vertical; int color; float walkPhase; }
++    static class Ped { float x, z, dest, pause, speed, yaw, baseSpeed; boolean vertical, crossing; int color; float walkPhase, flee; }
+     final Ped[] peds = new Ped[24];
+ 
++    // ---------- Driving feel (tunable; defaults match v1.2 baseline) ----------
++    // Acceleration along forward axis, m/s^2. Default 7.13 (~8200 N / 1150 kg).
++    static final float CAR_ACCEL = 7.13f;
++    // Forward brake deceleration, m/s^2. Default 12.17.
++    static final float CAR_BRAKE = 12.17f;
++    // Reverse acceleration when nearly stopped + brake held, m/s^2. Default 4.52.
++    static final float CAR_REVERSE = 4.52f;
++    // Coast drag factor per frame blend. Default 0.992.
++    static final float CAR_DRAG = 0.992f;
++    // Brake drag factor. Default 0.975.
++    static final float CAR_BRAKE_DRAG = 0.975f;
++    // Lateral grip exponential decay rate. Default 7.5.
++    static final float CAR_LATERAL_GRIP = 7.5f;
++    // Max planar speed by health band (healthy / mid / critical), m/s. Defaults 22 / 17 / 11.
++    static final float CAR_MAX_SPEED = 22f;
++    static final float CAR_MAX_SPEED_MID = 17f;
++    static final float CAR_MAX_SPEED_LOW = 11f;
++    // Steering yaw rate deg/s at full stick, low speed. Default 62.
++    static final float CAR_STEER_RATE = 62f;
++    // Speed (m/s) where steering authority reaches 1. Default 0.6..2.2 band.
++    static final float CAR_STEER_AUTH_MIN = 0.6f;
++    static final float CAR_STEER_AUTH_FULL = 2.2f;
++    // High-speed steer cut: full at 8 m/s → 0.42 at 22 m/s.
++    static final float CAR_STEER_HIGHCUT_START = 8f;
++    static final float CAR_STEER_HIGHCUT_END = 22f;
++    static final float CAR_STEER_HIGHCUT_FACTOR = 0.42f;
++    // Reverse speed clamp, m/s. Default 8.
++    static final float CAR_REVERSE_CAP = 8f;
++
++    // ---------- Traffic AI (tunable) ----------
++    static final float TRAFFIC_INTERSECT_FACTOR = 0.35f;
++    static final float TRAFFIC_INTERSECT_HALF = 14f;
++    static final float TRAFFIC_FOLLOW_DIST = 9f;
++    static final float TRAFFIC_STOP_DIST = 4f;
++    static final float TRAFFIC_LOOK_AHEAD = 22f;
++    static final float TRAFFIC_LANE_HALF = 2.4f;
++    static final float TRAFFIC_STARTLE_TIME = 2.2f;
++    static final float TRAFFIC_IMPACT_MIN = 3.5f;
++
++    // ---------- Pedestrian AI (tunable) ----------
++    static final float PED_CROSSWALK_CHANCE = 0.18f;
++    static final float PED_FLEE_MULT = 2.1f;
++    static final float PED_THREAT_RANGE = 11f;
++    static final float PED_PANIC_RANGE = 5f;
++    static final float PED_ROAD_HALF = 7.2f;
++    static final float PED_SIDEWALK = 9.2f;
++    static final float PED_CROSSWALK = 6.4f;
++    static final float PED_FAST_APPROACH = 8f;
++
+     static final float[][] COIN_SPOTS = {
