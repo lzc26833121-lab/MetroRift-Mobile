@@ -71,6 +71,10 @@ public class MainActivity extends Activity {
     final ArrayList<Building> buildings = new ArrayList<Building>();
     final FloatList staticVerts = new FloatList();
     final FloatList lampGlowVerts = new FloatList();
+    final FloatList dynamicVerts = new FloatList();
+    final Random pedRandom = new Random();
+    int dynamicBeforeLights;
+    int trafficLightPhase() { return (time % 12f) < 5f ? 0 : (time % 12f) < 6f ? 1 : 2; }
 
     static class Traffic { float x, z, dir, speed, phase; int color; boolean horizontal; float wheel; }
     final Traffic[] traffic = new Traffic[10];
@@ -887,13 +891,13 @@ public class MainActivity extends Activity {
     }
 
     void updateTraffic(float dt) {
+        final float focusX = driving ? carX : playerX;
+        final float focusZ = driving ? carZ : playerZ;
+        final boolean red = trafficLightPhase() == 0;
         for (Traffic t : traffic) {
             t.phase += dt;
             float sp = t.speed;
-            float focusX = driving ? carX : playerX;
-            float focusZ = driving ? carZ : playerZ;
             // red light at central intersection
-            boolean red = (time % 12f) < 5f;
             float along = t.horizontal ? t.x : t.z;
             if (red && Math.abs(along) > 9f && Math.abs(along) < 17f
                     && (t.dir > 0 ? along < 0 : along > 0)) sp *= 0.12f;
@@ -915,14 +919,13 @@ public class MainActivity extends Activity {
     }
 
     void updatePeds(float dt) {
-        Random rnd = new Random();
         for (Ped p : peds) {
             if (p.pause > 0f) { p.pause -= dt; continue; }
             float cur = p.vertical ? p.z : p.x;
             float delta = p.dest - cur;
             if (Math.abs(delta) < 0.8f) {
-                p.pause = 1f + rnd.nextFloat() * 2.5f;
-                p.dest = -100f + rnd.nextFloat() * 200f;
+                p.pause = 1f + pedRandom.nextFloat() * 2.5f;
+                p.dest = -100f + pedRandom.nextFloat() * 200f;
                 continue;
             }
             float step = Math.signum(delta) * p.speed * dt;
@@ -1180,8 +1183,20 @@ public class MainActivity extends Activity {
         addBox(v, x + fx * 0.05f, y + 2.04f, z + fz * 0.05f, 0.48f, 0.14f, 0.52f, yaw, 0x1C2733);
     }
 
+    void buildTrafficLights(FloatList v, int phase) {
+        boolean redPhase = phase == 0;
+        boolean yellowPhase = phase == 1;
+        for (int sx = -1; sx <= 1; sx += 2) for (int sz = -1; sz <= 1; sz += 2) {
+            float lx = sx * 8.2f, lz = sz * 8.2f;
+            addBox(v, lx, 5.45f, lz, 0.34f, 0.34f, 0.46f, 0, redPhase ? 0xFF2222 : 0x441111);
+            addBox(v, lx, 5.0f, lz, 0.34f, 0.34f, 0.46f, 0, yellowPhase ? 0xFFC020 : 0x443311);
+            addBox(v, lx, 4.55f, lz, 0.34f, 0.34f, 0.46f, 0, (!redPhase && !yellowPhase) ? 0x22DD55 : 0x114411);
+        }
+    }
+
     FloatList buildDynamic() {
-        FloatList v = new FloatList();
+        FloatList v = dynamicVerts;
+        v.clear();
         // mission checkpoint
         if (missionState == 3) {
             float pulse = 3.4f + (float) Math.sin(time * 3f) * 0.25f;
@@ -1203,15 +1218,8 @@ public class MainActivity extends Activity {
             addCar(v, t.x, t.z, t.horizontal ? (t.dir > 0 ? 90f : -90f) : (t.dir > 0 ? 0f : 180f),
                     t.color, false, t.wheel);
         if (policeActive) addCar(v, policeX, policeZ, policeYaw, 0xF2F2F2, false, time * 8f);
-        // traffic lights cycle
-        boolean redPhase = (time % 12f) < 5f;
-        boolean yellowPhase = !redPhase && (time % 12f) < 6f;
-        for (int sx = -1; sx <= 1; sx += 2) for (int sz = -1; sz <= 1; sz += 2) {
-            float lx = sx * 8.2f, lz = sz * 8.2f;
-            addBox(v, lx, 5.45f, lz, 0.34f, 0.34f, 0.46f, 0, redPhase ? 0xFF2222 : 0x441111);
-            addBox(v, lx, 5.0f, lz, 0.34f, 0.34f, 0.46f, 0, yellowPhase ? 0xFFC020 : 0x443311);
-            addBox(v, lx, 4.55f, lz, 0.34f, 0.34f, 0.46f, 0, (!redPhase && !yellowPhase) ? 0x22DD55 : 0x114411);
-        }
+        // Static intersection lamps are cached in a phase VBO; preserve draw order.
+        dynamicBeforeLights = v.n / 10;
         // repair marker at gas station
         if (carHealth < 100f) {
             float pulse = 2.6f + (float) Math.sin(time * 3f) * 0.2f;
@@ -1334,7 +1342,7 @@ public class MainActivity extends Activity {
         int uFogNear, uFogFar, uNightFactor, uDayFactor, uDuskFactor, uNightWeight;
         int uAsphalt, uSidewalk, uGround, uRoof;
         final int[] uBuilding = new int[4];
-        int staticVbo, dynamicVbo, staticCount;
+        int staticVbo, dynamicVbo, staticCount, lightVbo, lightPhaseCount;
         int skyProgram, skyVbo, skyPosition, uSkyTop, uSkyHorizon, uSkyNight, uSkyTime;
         float aspect = 1.7f;
         long lastNs = 0;
@@ -1465,15 +1473,24 @@ public class MainActivity extends Activity {
             uSkyNight = GLES20.glGetUniformLocation(skyProgram, "uSkyNight");
             uSkyTime = GLES20.glGetUniformLocation(skyProgram, "uSkyTime");
 
-            int[] bufs = new int[3];
-            GLES20.glGenBuffers(3, bufs, 0);
-            staticVbo = bufs[0]; dynamicVbo = bufs[1]; skyVbo = bufs[2];
+            int[] bufs = new int[4];
+            GLES20.glGenBuffers(4, bufs, 0);
+            staticVbo = bufs[0]; dynamicVbo = bufs[1]; skyVbo = bufs[2]; lightVbo = bufs[3];
             FloatBuffer sb = ByteBuffer.allocateDirect(staticVerts.n * 4)
                     .order(ByteOrder.nativeOrder()).asFloatBuffer();
             sb.put(staticVerts.a, 0, staticVerts.n).position(0);
             GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, staticVbo);
             GLES20.glBufferData(GLES20.GL_ARRAY_BUFFER, staticVerts.n * 4, sb, GLES20.GL_STATIC_DRAW);
             staticCount = staticVerts.n / 10;
+            FloatList lights = new FloatList();
+            buildTrafficLights(lights, 0);
+            lightPhaseCount = lights.n / 10;
+            buildTrafficLights(lights, 1);
+            buildTrafficLights(lights, 2);
+            FloatBuffer lb = ByteBuffer.allocateDirect(lights.n * 4).order(ByteOrder.nativeOrder()).asFloatBuffer();
+            lb.put(lights.a, 0, lights.n).position(0);
+            GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, lightVbo);
+            GLES20.glBufferData(GLES20.GL_ARRAY_BUFFER, lights.n * 4, lb, GLES20.GL_STATIC_DRAW);
             dynBuf = ByteBuffer.allocateDirect(1 << 20)
                     .order(ByteOrder.nativeOrder()).asFloatBuffer();
             glowBuf = ByteBuffer.allocateDirect(1 << 18)
@@ -1510,7 +1527,9 @@ public class MainActivity extends Activity {
             GLES20.glEnable(GLES20.GL_DEPTH_TEST);
         }
 
-        void drawBuffer(int vbo, int count) {
+        void drawBuffer(int vbo, int count) { drawBuffer(vbo, 0, count); }
+        void drawBuffer(int vbo, int first, int count) {
+            if (count <= 0) return;
             GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, vbo);
             GLES20.glEnableVertexAttribArray(aPos);
             GLES20.glEnableVertexAttribArray(aColor);
@@ -1520,7 +1539,7 @@ public class MainActivity extends Activity {
             GLES20.glVertexAttribPointer(aColor, 4, GLES20.GL_FLOAT, false, 40, 12);
             GLES20.glVertexAttribPointer(aMaterial, 1, GLES20.GL_FLOAT, false, 40, 28);
             GLES20.glVertexAttribPointer(aUv, 2, GLES20.GL_FLOAT, false, 40, 32);
-            GLES20.glDrawArrays(GLES20.GL_TRIANGLES, 0, count);
+            GLES20.glDrawArrays(GLES20.GL_TRIANGLES, first, count);
             GLES20.glDisableVertexAttribArray(aPos);
             GLES20.glDisableVertexAttribArray(aColor);
             GLES20.glDisableVertexAttribArray(aMaterial);
@@ -1584,7 +1603,9 @@ public class MainActivity extends Activity {
             GLES20.glBufferData(GLES20.GL_ARRAY_BUFFER, dyn.n * 4, dynBuf, GLES20.GL_DYNAMIC_DRAW);
             GLES20.glEnable(GLES20.GL_BLEND);
             GLES20.glBlendFunc(GLES20.GL_SRC_ALPHA, GLES20.GL_ONE_MINUS_SRC_ALPHA);
-            drawBuffer(dynamicVbo, dyn.n / 10);
+            drawBuffer(dynamicVbo, 0, dynamicBeforeLights);
+            drawBuffer(lightVbo, trafficLightPhase() * lightPhaseCount, lightPhaseCount);
+            drawBuffer(dynamicVbo, dynamicBeforeLights, dyn.n / 10 - dynamicBeforeLights);
             GLES20.glDisable(GLES20.GL_BLEND);
 
             FloatList glow = buildLampGlow(nightLightFactor);
