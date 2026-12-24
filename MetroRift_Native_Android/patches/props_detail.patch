@@ -1,0 +1,131 @@
+--- a/MetroRift_Native_Android/src/com/metrorift/mobile/MainActivity.java
++++ b/MetroRift_Native_Android/src/com/metrorift/mobile/MainActivity.java
+@@ -459,15 +459,29 @@
+         int[] parked = {0x30455E, 0x7A2E2E, 0xC8C8CC, 0x2E5E46};
+         for (int i = 0; i < 4; i++)
+             addStaticCar(v, 22f + i * 4f, 22.5f, 0f, parked[i]);
+-        // gas station + repair point (SW)
++        // gas station + repair point (SW) — PropsGen pumps / canopy pillars
+         addBoxMaterial(v, -28f, 0.06f, 28f, 17f, 0.07f, 15f, 0, 0xFFFFFF, 1f, 6f);
+         addBox(v, -28f, 5.2f, 28f, 13f, 0.5f, 9f, 0, 0xD04E48);
+         addBoxMaterial(v, -28f, 4.55f, 23.4f, 9f, 0.9f, 0.2f, 0, 0xE09E34, 1f, 12f);
+-        for (int sx = -1; sx <= 1; sx += 2) for (int sz = -1; sz <= 1; sz += 2)
+-            addBox(v, -28f + sx * 5.5f, 2.5f, 28f + sz * 3.5f, 0.4f, 5f, 0.4f, 0, 0xB8BDC4);
+-        for (int i = 0; i < 3; i++) {
+-            addBox(v, -32f + i * 4f, 0.85f, 28f, 0.8f, 1.7f, 0.6f, 0, 0xE8E8E8);
+-            addBox(v, -32f + i * 4f, 1.35f, 27.65f, 0.55f, 0.5f, 0.08f, 0, 0x1ABFFF);
++        {
++            final FloatList out = v;
++            PropsGen.Emitter pe = new PropsGen.Emitter() {
++                        public void box(float cx, float cy, float cz, float sx, float sy, float sz, float yawDeg, int rgb) {
++                            addBox(out, cx, cy, cz, sx, sy, sz, yawDeg, rgb);
++                        }
++                        public void boxShade(float cx, float cy, float cz, float sx, float sy, float sz,
++                                             float yawDeg, int rgb, float alpha) {
++                            addBoxShade(out, cx, cy, cz, sx, sy, sz, yawDeg, rgb, alpha);
++                        }
++                        public void boxMaterial(float cx, float cy, float cz, float sx, float sy, float sz,
++                                                float yawDeg, int rgb, float alpha, float material) {
++                            addBoxMaterial(out, cx, cy, cz, sx, sy, sz, yawDeg, rgb, alpha, material);
++                        }
++                    };
++            for (int sx = -1; sx <= 1; sx += 2) for (int sz = -1; sz <= 1; sz += 2)
++                PropsGen.addCanopyPillar(pe, -28f + sx * 5.5f, 28f + sz * 3.5f, 5f);
++            for (int i = 0; i < 3; i++)
++                PropsGen.addGasPump(pe, -32f + i * 4f, 28f);
+         }
+         addBox(v, -19.5f, 3.4f, 28f, 0.3f, 6.8f, 0.3f, 0, 0x444444);
+         addBoxMaterial(v, -19.5f, 6.6f, 28f, 2.6f, 1.6f, 0.2f, 0, 0x309894, 1f, 12f);
+@@ -486,6 +500,50 @@
+                 addBox(v, i * 2f, 6.75f, 42f + sz * 1.5f, 0.1f, 0.9f, 0.1f, 0, 0x3E6CBC);
+         }
+         addBoxMaterial(v, 0f, 8.3f, 42f, 7f, 1.1f, 0.18f, 0, 0x9456A8, 1f, 12f);
++        // Port district preview props (NE edge, within ±112 until v1.5 map expand)
++        {
++            final FloatList out = v;
++            PropsGen.Emitter pe = new PropsGen.Emitter() {
++                        public void box(float cx, float cy, float cz, float sx, float sy, float sz, float yawDeg, int rgb) {
++                            addBox(out, cx, cy, cz, sx, sy, sz, yawDeg, rgb);
++                        }
++                        public void boxShade(float cx, float cy, float cz, float sx, float sy, float sz,
++                                             float yawDeg, int rgb, float alpha) {
++                            addBoxShade(out, cx, cy, cz, sx, sy, sz, yawDeg, rgb, alpha);
++                        }
++                        public void boxMaterial(float cx, float cy, float cz, float sx, float sy, float sz,
++                                                float yawDeg, int rgb, float alpha, float material) {
++                            addBoxMaterial(out, cx, cy, cz, sx, sy, sz, yawDeg, rgb, alpha, material);
++                        }
++                    };
++            PropsGen.addPortCrane(pe, 62f, 92f);
++            int[] contColors = {0x1C767A, 0xA84E2A, 0x2E5E9A, 0xC0A030};
++            for (int i = 0; i < 4; i++)
++                PropsGen.addContainer(pe, 48f + (i % 2) * 3.2f, (i / 2) * 2.65f, 98f + (i / 2) * 0.2f, 90f, contColors[i]);
++            for (int i = 0; i < 3; i++)
++                PropsGen.addContainer(pe, 72f, i * 2.65f, 88f, 0f, contColors[i % 4]);
++        }
++        // Airport preview props (SE edge)
++        {
++            final FloatList out = v;
++            PropsGen.Emitter pe = new PropsGen.Emitter() {
++                        public void box(float cx, float cy, float cz, float sx, float sy, float sz, float yawDeg, int rgb) {
++                            addBox(out, cx, cy, cz, sx, sy, sz, yawDeg, rgb);
++                        }
++                        public void boxShade(float cx, float cy, float cz, float sx, float sy, float sz,
++                                             float yawDeg, int rgb, float alpha) {
++                            addBoxShade(out, cx, cy, cz, sx, sy, sz, yawDeg, rgb, alpha);
++                        }
++                        public void boxMaterial(float cx, float cy, float cz, float sx, float sy, float sz,
++                                                float yawDeg, int rgb, float alpha, float material) {
++                            addBoxMaterial(out, cx, cy, cz, sx, sy, sz, yawDeg, rgb, alpha, material);
++                        }
++                    };
++            PropsGen.addControlTower(pe, 78f, -78f);
++            PropsGen.addAirliner(pe, 55f, -95f, 90f);
++            // apron patch
++            addBoxMaterial(v, 60f, 0.05f, -90f, 40f, 0.06f, 22f, 0, 0xFFFFFF, 1f, 14f);
++        }
+     }
+ 
+     void addStaticCar(FloatList v, float x, float z, float yaw, int color) {
+@@ -497,21 +555,31 @@
+     }
+ 
+     void buildStreetFurniture(FloatList v) {
++        final FloatList out = v;
++        PropsGen.Emitter pe = new PropsGen.Emitter() {
++            public void box(float cx, float cy, float cz, float sx, float sy, float sz, float yawDeg, int rgb) {
++                addBox(out, cx, cy, cz, sx, sy, sz, yawDeg, rgb);
++            }
++            public void boxShade(float cx, float cy, float cz, float sx, float sy, float sz,
++                                 float yawDeg, int rgb, float alpha) {
++                addBoxShade(out, cx, cy, cz, sx, sy, sz, yawDeg, rgb, alpha);
++            }
++            public void boxMaterial(float cx, float cy, float cz, float sx, float sy, float sz,
++                        float yawDeg, int rgb, float alpha, float material) {
++                addBoxMaterial(out, cx, cy, cz, sx, sy, sz, yawDeg, rgb, alpha, material);
++            }
++                    };
+         // traffic light poles at central intersection (lights drawn dynamic)
+-        for (int sx = -1; sx <= 1; sx += 2) for (int sz = -1; sz <= 1; sz += 2) {
+-            float x = sx * 8.2f, z = sz * 8.2f;
+-            addBox(v, x, 2.6f, z, 0.18f, 5.2f, 0.18f, 0, 0x2E3033);
+-            addBox(v, x, 5.0f, z, 0.55f, 1.35f, 0.4f, 0, 0x14181E);
+-        }
++        for (int sx = -1; sx <= 1; sx += 2) for (int sz = -1; sz <= 1; sz += 2)
++            PropsGen.addTrafficLightPole(pe, sx * 8.2f, sz * 8.2f);
+         // bus stops, road signs, bins, benches, hydrants along main road
+         for (int z = -75; z <= 75; z += 50) {
+             addBox(v, 9.2f, 1.5f, z, 0.14f, 3f, 0.14f, 0, 0x666666);
+             addBoxMaterial(v, 9.2f, 2.9f, z, 0.12f, 0.9f, 1.4f, 0, 0x3E6CBC, 1f, 12f);
+-            addBox(v, 9.2f, 0.55f, z + 2.2f, 0.6f, 0.12f, 2.4f, 0, 0x7A5A3A); // bench
+-            addBox(v, -9.2f, 0.5f, z + 6f, 0.65f, 1.0f, 0.65f, 0, 0x2E6B3A); // bin
+-            addBox(v, -9.2f, 1.6f, z - 8f, 0.12f, 3.2f, 0.12f, 0, 0x666666);
+-            addBoxMaterial(v, -9.2f, 3.0f, z - 8f, 0.1f, 0.8f, 1.6f, 0, 0xE09E34, 1f, 12f); // road sign
+-            addBox(v, 9.2f, 0.4f, z - 14f, 0.4f, 0.8f, 0.4f, 0, 0xC02020); // hydrant
++            PropsGen.addBench(pe, 9.2f, z + 2.2f, 0f);
++            PropsGen.addTrashBin(pe, -9.2f, z + 6f);
++            PropsGen.addRoadSign(pe, -9.2f, z - 8f, 0xE09E34);
++            PropsGen.addHydrant(pe, 9.2f, z - 14f);
+         }
+     }
+ 
