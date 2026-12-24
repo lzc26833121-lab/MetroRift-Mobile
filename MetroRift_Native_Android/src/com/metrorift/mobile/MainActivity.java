@@ -1,1 +1,3 @@
-SEE_LOCAL_ARTIFACT
+package com.metrorift.mobile;
+
+// PLACEHOLDER - will be replaced
