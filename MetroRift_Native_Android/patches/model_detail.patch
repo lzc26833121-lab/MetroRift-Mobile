@@ -1,0 +1,53 @@
+--- a/MetroRift_Native_Android/src/com/metrorift/mobile/MainActivity.java
++++ b/MetroRift_Native_Android/src/com/metrorift/mobile/MainActivity.java
+@@ -431,6 +431,19 @@
+                 }
+                 if (commercial) addBoxMaterial(v, px, h * 0.72f, pz - Math.signum(pz == 0 ? 1 : pz) * (hw + 0.12f),
+                         signW, 1.1f, 0.16f, 0, signColors[(buildingIndex + 3) % 6], 1f, 12f);
++                // MeshGen façade details (balcony / window AC / door header)
++                {
++                    final FloatList out = v;
++                    MeshGen.addBuildingDetails(new MeshGen.Emitter() {
++                        public void box(float cx, float cy, float cz, float sx, float sy, float sz, float yawDeg, int rgb) {
++                            addBox(out, cx, cy, cz, sx, sy, sz, yawDeg, rgb);
++                        }
++                        public void boxShade(float cx, float cy, float cz, float sx, float sy, float sz,
++                                             float yawDeg, int rgb, float alpha) {
++                            addBoxShade(out, cx, cy, cz, sx, sy, sz, yawDeg, rgb, alpha);
++                        }
++                    }, px, pz, w, h, buildingIndex, commercial);
++                }
+                 Building b = new Building();
+                 b.x = px; b.z = pz; b.w = w; b.h = h;
+                 buildings.add(b);
+@@ -1093,94 +1106,30 @@
+ 
+     // ---------- dynamic geometry ----------
+     void addCar(FloatList v, float x, float z, float yaw, int bodyColor, boolean playerCar, float wheel) {
+-        // (body replaced — see MeshGen.addCar)
++        final FloatList out = v;
++        MeshGen.addCar(new MeshGen.Emitter() {
++            public void box(float cx, float cy, float cz, float sx, float sy, float sz, float yawDeg, int rgb) {
++                addBox(out, cx, cy, cz, sx, sy, sz, yawDeg, rgb);
++            }
++            public void boxShade(float cx, float cy, float cz, float sx, float sy, float sz,
++                                 float yawDeg, int rgb, float alpha) {
++                addBoxShade(out, cx, cy, cz, sx, sy, sz, yawDeg, rgb, alpha);
++            }
++        }, x, z, yaw, bodyColor, playerCar, wheel, nightLightFactor(),
++                bodyColor == 0xF2F2F2, time, playerCar && !driving);
+     }
+ 
+     void addPerson(FloatList v, float x, float y, float z, float yaw, int shirt, float phase, boolean moving) {
+-        // (body replaced — see MeshGen.addPerson)
++        final FloatList out = v;
++        MeshGen.addPerson(new MeshGen.Emitter() {
++            public void box(float cx, float cy, float cz, float sx, float sy, float sz, float yawDeg, int rgb) {
++                addBox(out, cx, cy, cz, sx, sy, sz, yawDeg, rgb);
++            }
++            public void boxShade(float cx, float cy, float cz, float sx, float sy, float sz,
++                                 float yawDeg, int rgb, float alpha) {
++                addBoxShade(out, cx, cy, cz, sx, sy, sz, yawDeg, rgb, alpha);
++            }
++        }, x, y, z, yaw, shirt, phase, moving);
+     }
