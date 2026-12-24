@@ -1,9 +1,9 @@
 {
-  "versionCode": 48,
-  "versionName": "4.8",
-  "apkUrl": "https://muse.ai/files/1484327984766829/2380703109450495/jyzsyw0xmlhe5py3h372l4ho/MetroRift-v4.8.apk",
+  "versionCode": 49,
+  "versionName": "4.9",
+  "apkUrl": "https://muse.ai/files/1484327984766829/1789498445443268/qsctyq6y63j2nkjlbihfuu0w/MetroRift-v4.9.apk",
   "patchUrl": "",
-  "notes": "v4.8 更新检查多镜像修复",
-  "apkSha256": "f5de3d82b4468aeb7093941d1a3debdd294caea8f40d044c1348f6d1111226d7",
+  "notes": "v4.9 路面去黄修复",
+  "apkSha256": "6347dc3d3e44c1b41e3d5a8b125e419f5a8dbe8ce04decd7873da07af0b6ca29",
   "patchSha256": ""
 }
