@@ -28,8 +28,9 @@ fi
 KEY_PASSWORD="${KEY_PASSWORD:-$KEYSTORE_PASSWORD}"
 
 rm -rf build && mkdir -p build/classes build/dex
-javac -encoding UTF-8 -source 8 -target 8 -cp "$ANDROID_JAR" -d build/classes \
-  src/com/metrorift/mobile/MainActivity.java
+mapfile -d '' SOURCES < <(find src -type f -name '*.java' -print0)
+if [ ${#SOURCES[@]} -eq 0 ]; then echo 'No Java sources found under src' >&2; exit 1; fi
+javac -encoding UTF-8 -source 8 -target 8 -cp "$ANDROID_JAR" -d build/classes "${SOURCES[@]}"
 "$BT/d8" --lib "$ANDROID_JAR" --min-api 26 --output build/dex \
   $(find build/classes -name '*.class')
 "$BT/aapt2" link -o build/unsigned.apk -I "$ANDROID_JAR" \
