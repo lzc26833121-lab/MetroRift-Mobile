@@ -76,7 +76,7 @@ public class MainActivity extends Activity {
     final FloatList idlePlayerMesh = new FloatList();
     boolean idlePlayerValid;
     float idleX, idleY, idleZ, idleYaw;
-    void appendVerts(FloatList dst, FloatList src) { for(int i=0;i<src.n;i++) dst.add(src.a[i]); }
+    void appendVerts(FloatList dst, FloatList src) { int needed=dst.n+src.n; if(needed>dst.a.length){ float[] next=new float[Math.max(needed,dst.a.length*2)]; System.arraycopy(dst.a,0,next,0,dst.n); dst.a=next; } System.arraycopy(src.a,0,dst.a,dst.n,src.n); dst.n=needed; }
     final Random pedRandom = new Random();
     int dynamicBeforeLights;
     int trafficLightPhase() { return (time % 12f) < 5f ? 0 : (time % 12f) < 6f ? 1 : 2; }
@@ -1628,8 +1628,6 @@ public class MainActivity extends Activity {
             GLES20.glDisable(GLES20.GL_BLEND);
 
             FloatList dyn = buildDynamic();
-            dynBuf.clear();
-            dynBuf.put(dyn.a, 0, dyn.n).position(0);
             if(dyn.n>dynBuf.capacity()) dynBuf=ByteBuffer.allocateDirect(dyn.n*4).order(ByteOrder.nativeOrder()).asFloatBuffer();
             dynBuf.clear(); dynBuf.put(dyn.a,0,dyn.n).position(0);
             dynamicCapacity=uploadDynamic(dynamicVbo,dynBuf,dyn.n*4,dynamicCapacity);
@@ -1642,8 +1640,6 @@ public class MainActivity extends Activity {
 
             FloatList glow = buildLampGlow(nightLightFactor);
             if (glow.n > 0) {
-                glowBuf.clear();
-                glowBuf.put(glow.a, 0, glow.n).position(0);
                 if(glow.n>glowBuf.capacity()) glowBuf=ByteBuffer.allocateDirect(glow.n*4).order(ByteOrder.nativeOrder()).asFloatBuffer();
                 glowBuf.clear(); glowBuf.put(glow.a,0,glow.n).position(0);
                 glowCapacity=uploadDynamic(glowVbo,glowBuf,glow.n*4,glowCapacity);
