@@ -70,6 +70,9 @@ public class MainActivity extends Activity {
     static class Building { float x, z, w, h; }
     final ArrayList<Building> buildings = new ArrayList<Building>();
     final FloatList staticVerts = new FloatList();
+    final FloatList dynamicVerts = new FloatList();
+    final Random pedRandom = new Random();
+    final float[] paletteScratch = new float[3];
     final FloatList lampGlowVerts = new FloatList();
 
     static class Traffic { float x, z, dir, speed, phase; int color; boolean horizontal; float wheel; }
@@ -915,7 +918,7 @@ public class MainActivity extends Activity {
     }
 
     void updatePeds(float dt) {
-        Random rnd = new Random();
+        Random rnd = pedRandom;
         for (Ped p : peds) {
             if (p.pause > 0f) { p.pause -= dt; continue; }
             float cur = p.vertical ? p.z : p.x;
@@ -1064,7 +1067,8 @@ public class MainActivity extends Activity {
         } else if (p < 0.72f) {
             float t = smoothstep(0.62f, 0.72f, p); dusk = 1f - t; night = t;
         } else night = 1f;
-        return new float[]{day, dusk, night};
+        paletteScratch[0]=day; paletteScratch[1]=dusk; paletteScratch[2]=night;
+        return paletteScratch;
     }
 
     float nightLightFactor() {
@@ -1181,7 +1185,8 @@ public class MainActivity extends Activity {
     }
 
     FloatList buildDynamic() {
-        FloatList v = new FloatList();
+        FloatList v = dynamicVerts;
+        v.n = 0;
         // mission checkpoint
         if (missionState == 3) {
             float pulse = 3.4f + (float) Math.sin(time * 3f) * 0.25f;
@@ -1379,8 +1384,8 @@ public class MainActivity extends Activity {
             " else if(vMaterial > 10.5 && vMaterial < 11.5) base = uRoof * vColor.rgb;\n" +
             " float f = clamp((vDepth - uFogNear) / max(1.0, uFogFar - uFogNear), 0.0, 1.0);\n" +
             " float lm = (vMaterial > 7.5 && vMaterial < 8.5) ? max(uLight, 1.15) : uLight;\n" +
-            " vec3 tex = texture2D(uTex, vUv).rgb;\n" +
             " float texAmt = (vMaterial > 0.5 && vMaterial < 14.5) ? 1.0 : 0.0;\n" +
+            " vec3 tex = vec3(0.8); if(texAmt > 0.0) tex = texture2D(uTex, vUv).rgb;\n" +
             " vec3 lit = base * lm * mix(vec3(1.0), tex * 1.25, texAmt);\n" +
             " vec3 c = mix(lit, uFogColor, f); gl_FragColor = vec4(c, vColor.a); }";
         final String SKY_VERT =
@@ -1527,11 +1532,14 @@ public class MainActivity extends Activity {
             GLES20.glDisableVertexAttribArray(aUv);
         }
 
+        final int[] DAY_PALETTE = {0x8492A4, 0xB2A898, 0x947A72, 0x5C7086};
+        final int[] DUSK_PALETTE = {0x686076, 0x9A7A68, 0x805852, 0x484862};
+        final int[] NIGHT_PALETTE = {0x4A5878, 0x5E5464, 0x52424E, 0x3A4664};
         void applyPalette(float[] w) {
             uniformColor(uFogColor, blendRgb(0xB0D4F0, 0xD67A56, 0x202244, w));
-            int[] day = {0x8492A4, 0xB2A898, 0x947A72, 0x5C7086};
-            int[] dusk = {0x686076, 0x9A7A68, 0x805852, 0x484862};
-            int[] night = {0x4A5878, 0x5E5464, 0x52424E, 0x3A4664};
+            int[] day = DAY_PALETTE;
+            int[] dusk = DUSK_PALETTE;
+            int[] night = NIGHT_PALETTE;
             for (int i = 0; i < 4; i++) uniformColor(uBuilding[i], blendRgb(day[i], dusk[i], night[i], w));
             uniformColor(uAsphalt, blendRgb(0x444850, 0x3E3640, 0x303644, w));
             uniformColor(uSidewalk, blendRgb(0x9EA2A8, 0x8A7670, 0x62687A, w));
