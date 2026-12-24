@@ -352,3 +352,10 @@ If a tool-size limit forced a short file in an intermediate commit, treat `main`
 - 后：交通灯三种相位预建到独立 STATIC VBO，按原先后顺序插入绘制；动态 FloatList 复用；交通焦点/相位提到循环外；行人复用 Random。动态 VBO 理论每帧减少 12×36×40=17,280 字节（灯顶点），不含 glow；一次性新增灯缓存 51,840 字节。原动态上传仍每帧执行，其他移动/动画实体仍重建；不是全量 dirty tracking。draw call 增加最多 2 次（原动态一次，拆成前/灯/后最多三次）。数值为源码推算，未实测。
 - 没测：Android 编译/APK、GLES 真机、FPS/帧时间/GC、视觉及昼夜切换、上下文重建。未改其余动态实体的增量缓存、VBO subdata/环形缓冲。
 - 风险：额外 draw call 可能抵消上传收益；灯相位切换、透明深度顺序需真机核对；缓存占用 GPU 内存；Random 序列变化；原有固定直接缓冲容量风险仍在。建议真机对比同场景 CPU/GPU/帧时间后再合并。
+
+
+## refactor/split-save-store · 存档与网格拆分（ChatGPT，2026-12-24）
+- 仅拆分：MainActivity 保留生命周期及 load/save 委托，SaveStore 承载原 SharedPreferences 读写，MeshGrid 承载原材质/箱体网格工具；build.sh 改为递归编译 src 下全部 Java。未改包名、manifest、签名配置、存档文件名、键名、默认值、暂停策略或送货逻辑。
+- 静态核对：旧档全部 19 个键与新类一致；网格方法内容与 main 基线一致（仅方法静态化以供调用）；存档修正了初次机械迁移误改键名的问题，最终提交已恢复原键。
+- 未测：Android SDK 编译、APK 签名与覆盖安装、旧档真机读取、送货暂停/恢复。需组长用原签名构建并真机验收；不要清数据。
+- 风险：新增类编译链及 Android 生命周期未实测；SaveStore 暂依赖 MainActivity 状态以避免本轮改行为；并行 v1.6 可能产生 MainActivity/日志合并冲突，需人工核对。
