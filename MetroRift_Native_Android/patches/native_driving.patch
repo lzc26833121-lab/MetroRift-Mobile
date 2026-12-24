@@ -1,0 +1,73 @@
+--- a/MetroRift_Native_Android/src/com/metrorift/mobile/MainActivity.java
++++ b/MetroRift_Native_Android/src/com/metrorift/mobile/MainActivity.java
+@@ -76,12 +76,49 @@
+     int dynamicBeforeLights;
+     int trafficLightPhase() { return (time % 12f) < 5f ? 0 : (time % 12f) < 6f ? 1 : 2; }
+ 
+-    static class Traffic { float x, z, dir, speed, phase; int color; boolean horizontal; float wheel; }
++    static class Traffic { float x, z, dir, speed, phase, baseSpeed; int color; boolean horizontal; float wheel; float startled; }
+     final Traffic[] traffic = new Traffic[10];
+ 
+-    static class Ped { float x, z, dest, pause, speed, yaw; boolean vertical; int color; float walkPhase; }
++    static class Ped { float x, z, dest, pause, speed, yaw, baseSpeed; boolean vertical, crossing; int color; float walkPhase, flee; }
+     final Ped[] peds = new Ped[24];
+ 
++    // Driving feel (tunable defaults)
++    static final float CAR_ACCEL = 7.13f;           // m/s^2
++    static final float CAR_BRAKE = 12.17f;          // m/s^2
++    static final float CAR_REVERSE = 4.52f;        // m/s^2
++    static final float CAR_DRAG = 0.992f;
++    static final float CAR_BRAKE_DRAG = 0.975f;
++    static final float CAR_LATERAL_GRIP = 7.5f;
++    static final float CAR_MAX_SPEED = 22f;
++    static final float CAR_MAX_SPEED_MID = 17f;
++    static final float CAR_MAX_SPEED_LOW = 11f;
++    static final float CAR_STEER_RATE = 62f;        // deg/s
++    static final float CAR_STEER_AUTH_MIN = 0.6f;
++    static final float CAR_STEER_AUTH_FULL = 2.2f;
++    static final float CAR_STEER_HIGHCUT_START = 8f;
++    static final float CAR_STEER_HIGHCUT_END = 22f;
++    static final float CAR_STEER_HIGHCUT_FACTOR = 0.42f;
++    static final float CAR_REVERSE_CAP = 8f;
++    // Traffic AI (tunable)
++    static final float TRAFFIC_INTERSECT_FACTOR = 0.35f;
++    static final float TRAFFIC_INTERSECT_HALF = 14f;
++    static final float TRAFFIC_FOLLOW_DIST = 9f;
++    static final float TRAFFIC_STOP_DIST = 4f;
++    static final float TRAFFIC_LOOK_AHEAD = 22f;
++    static final float TRAFFIC_LANE_HALF = 2.4f;
++    static final float TRAFFIC_STARTLE_TIME = 2.2f;
++    static final float TRAFFIC_IMPACT_MIN = 3.5f;
++    // Pedestrian AI (tunable)
++    static final float PED_CROSSWALK_CHANCE = 0.18f;
++    static final float PED_FLEE_MULT = 2.1f;
++    static final float PED_THREAT_RANGE = 11f;
++    static final float PED_PANIC_RANGE = 5f;
++    static final float PED_ROAD_HALF = 7.2f;
++    static final float PED_SIDEWALK = 9.2f;
++    static final float PED_CROSSWALK = 6.4f;
++    static final float PED_FAST_APPROACH = 8f;
++
++
+     static final float[][] COIN_SPOTS = {
+         {6f, 18f}, {-6f, 28f}, {14f, 40f}, {-16f, -20f},
+         {20f, -36f}, {-22f, 55f}, {8f, -48f}, {-8f, 68f},
+@@ -525,6 +562,8 @@
+             if (t.horizontal) { t.z = t.dir > 0 ? 3.0f : -3.0f; t.x = -95f + (i - 6) * 48f; }
+             else { t.x = t.dir > 0 ? -3.2f : 3.2f; t.z = -95f + i * 32f; }
+             t.speed = 7f + rnd.nextFloat() * 4f;
++            t.baseSpeed = t.speed;
++            t.startled = 0f;
+             t.phase = rnd.nextFloat() * 10f;
+             t.color = carColors[i % carColors.length];
+             traffic[i] = t;
+@@ -537,6 +576,9 @@
+             else { p.x = along; p.z = side; }
+             p.dest = -100f + rnd.nextFloat() * 200f;
+             p.speed = 1.05f + rnd.nextFloat() * 0.5f;
++            p.baseSpeed = p.speed;
++            p.crossing = false;
++            p.flee = 0f;
+             p.color = Color.HSVToColor(new float[]{rnd.nextFloat() * 360f, 0.45f, 0.8f});
+             p.walkPhase = rnd.nextFloat() * 6.28f;
+             peds[i] = p;
