@@ -1,0 +1,262 @@
+--- a/MetroRift_Native_Android/src/com/metrorift/mobile/MainActivity.java
++++ b/MetroRift_Native_Android/src/com/metrorift/mobile/MainActivity.java
+@@ -76,12 +76,49 @@
+     int dynamicBeforeLights;
+     int trafficLightPhase() { return (time % 12f) < 5f ? 0 : (time % 12f) < 6f ? 1 : 2; }
+ 
+-    static class Traffic { float x, z, dir, speed, phase; int color; boolean horizontal; float wheel; }
++    static class Traffic { float x, z, dir, speed, phase, baseSpeed; int color; boolean horizontal; float wheel; float startled; }
+     final Traffic[] traffic = new Traffic[10];
+ 
+-    static class Ped { float x, z, dest, pause, speed, yaw; boolean vertical; int color; float walkPhase; }
++    static class Ped { float x, z, dest, pause, speed, yaw, baseSpeed; boolean vertical, crossing; int color; float walkPhase, flee; }
+     final Ped[] peds = new Ped[24];
+ 
++    // Driving feel (tunable defaults)
++    static final float CAR_ACCEL = 7.13f;           // m/s^2
++    static final float CAR_BRAKE = 12.17f;          // m/s^2
++    static final float CAR_REVERSE = 4.52f;        // m/s^2
++    static final float CAR_DRAG = 0.992f;
++    static final float CAR_BRAKE_DRAG = 0.975f;
++    static final float CAR_LATERAL_GRIP = 7.5f;
++    static final float CAR_MAX_SPEED = 22f;
++    static final float CAR_MAX_SPEED_MID = 17f;
++    static final float CAR_MAX_SPEED_LOW = 11f;
++    static final float CAR_STEER_RATE = 62f;        // deg/s
++    static final float CAR_STEER_AUTH_MIN = 0.6f;
++    static final float CAR_STEER_AUTH_FULL = 2.2f;
++    static final float CAR_STEER_HIGHCUT_START = 8f;
++    static final float CAR_STEER_HIGHCUT_END = 22f;
++    static final float CAR_STEER_HIGHCUT_FACTOR = 0.42f;
++    static final float CAR_REVERSE_CAP = 8f;
++    // Traffic AI (tunable)
++    static final float TRAFFIC_INTERSECT_FACTOR = 0.35f;
++    static final float TRAFFIC_INTERSECT_HALF = 14f;
++    static final float TRAFFIC_FOLLOW_DIST = 9f;
++    static final float TRAFFIC_STOP_DIST = 4f;
++    static final float TRAFFIC_LOOK_AHEAD = 22f;
++    static final float TRAFFIC_LANE_HALF = 2.4f;
++    static final float TRAFFIC_STARTLE_TIME = 2.2f;
++    static final float TRAFFIC_IMPACT_MIN = 3.5f;
++    // Pedestrian AI (tunable)
++    static final float PED_CROSSWALK_CHANCE = 0.18f;
++    static final float PED_FLEE_MULT = 2.1f;
++    static final float PED_THREAT_RANGE = 11f;
++    static final float PED_PANIC_RANGE = 5f;
++    static final float PED_ROAD_HALF = 7.2f;
++    static final float PED_SIDEWALK = 9.2f;
++    static final float PED_CROSSWALK = 6.4f;
++    static final float PED_FAST_APPROACH = 8f;
++
++
+     static final float[][] COIN_SPOTS = {
+         {6f, 18f}, {-6f, 28f}, {14f, 40f}, {-16f, -20f},
+         {20f, -36f}, {-22f, 55f}, {8f, -48f}, {-8f, 68f},
+@@ -525,6 +562,8 @@
+             if (t.horizontal) { t.z = t.dir > 0 ? 3.0f : -3.0f; t.x = -95f + (i - 6) * 48f; }
+             else { t.x = t.dir > 0 ? -3.2f : 3.2f; t.z = -95f + i * 32f; }
+             t.speed = 7f + rnd.nextFloat() * 4f;
++            t.baseSpeed = t.speed;
++            t.startled = 0f;
+             t.phase = rnd.nextFloat() * 10f;
+             t.color = carColors[i % carColors.length];
+             traffic[i] = t;
+@@ -537,6 +576,9 @@
+             else { p.x = along; p.z = side; }
+             p.dest = -100f + rnd.nextFloat() * 200f;
+             p.speed = 1.05f + rnd.nextFloat() * 0.5f;
++            p.baseSpeed = p.speed;
++            p.crossing = false;
++            p.flee = 0f;
+             p.color = Color.HSVToColor(new float[]{rnd.nextFloat() * 360f, 0.45f, 0.8f});
+             p.walkPhase = rnd.nextFloat() * 6.28f;
+             peds[i] = p;
+@@ -769,29 +811,31 @@
+         float forward = carVx * fx + carVz * fz;
+         float lateral = carVx * rx + carVz * rz;
+-        if (gasHeld) forward += 7.13f * dt;                       // 8200N / 1150kg
++        // Direction convention unchanged (v0.2 device-accepted): positive joyX → negative yaw.
++        if (gasHeld) forward += CAR_ACCEL * dt;
+         if (brakeHeld) {
+-            if (forward > 0.8f) forward -= 12.17f * dt;           // brake
+-            else forward -= 4.52f * dt;                           // reverse
++            if (forward > 0.8f) forward -= CAR_BRAKE * dt;
++            else forward -= CAR_REVERSE * dt;
+         }
+-        float drag = brakeHeld ? 0.975f : 0.992f;
++        float drag = brakeHeld ? CAR_BRAKE_DRAG : CAR_DRAG;
+         float dragF = lerp(1f, drag, clamp(dt * 50f, 0f, 1f));
+         forward *= dragF;
+-        lateral *= (float) Math.exp(-7.5f * dt);                  // grip
++        lateral *= (float) Math.exp(-CAR_LATERAL_GRIP * dt);
+         float speed = (float) Math.sqrt(forward * forward + lateral * lateral);
+-        float maxSpeed = carHealth < 35f ? 11f : carHealth < 65f ? 17f : 22f;
++        float maxSpeed = carHealth < 35f ? CAR_MAX_SPEED_LOW : carHealth < 65f ? CAR_MAX_SPEED_MID : CAR_MAX_SPEED;
+         if (speed > maxSpeed) { forward *= maxSpeed / speed; lateral *= maxSpeed / speed; speed = maxSpeed; }
+         wheelAngle += forward * dt / 0.36f;
+-        if (forward < -8f) forward = -8f;
++        if (forward < -CAR_REVERSE_CAP) forward = -CAR_REVERSE_CAP;
+         carVx = fx * forward + rx * lateral;
+         carVz = fz * forward + rz * lateral;
+         carX += carVx * dt;
+         carZ += carVz * dt;
+-        if (speed > 0.6f) {
+-            float authority = clamp((speed - 0.6f) / 1.6f, 0f, 1f);
+-            float highCut = lerp(1f, 0.42f, clamp((speed - 8f) / 14f, 0f, 1f));
++        if (speed > CAR_STEER_AUTH_MIN) {
++            float authority = clamp((speed - CAR_STEER_AUTH_MIN) / (CAR_STEER_AUTH_FULL - CAR_STEER_AUTH_MIN), 0f, 1f);
++            float highCut = lerp(1f, CAR_STEER_HIGHCUT_FACTOR,
++                    clamp((speed - CAR_STEER_HIGHCUT_START) / (CAR_STEER_HIGHCUT_END - CAR_STEER_HIGHCUT_START), 0f, 1f));
+             // Positive joystick X means screen-right; with this port's basis that is negative yaw.
+-            float yawRate = -joyX * 62f * authority * highCut;
++            float yawRate = -joyX * CAR_STEER_RATE * authority * highCut;
+             if (forward < -0.4f) yawRate = -yawRate;
+             carYaw += yawRate * dt;
+         }
+@@ -811,7 +855,7 @@
+         }
+         carX = clamp(carX, -112f, 112f);
+         carZ = clamp(carZ, -112f, 112f);
+-        // traffic car bump
++        // traffic car bump + startle
+         for (Traffic t : traffic) {
+             float d2 = dist2(carX, carZ, t.x, t.z);
+             if (d2 < 2.6f * 2.6f && d2 > 0.0001f) {
+@@ -820,11 +864,20 @@
+                 carZ = t.z + (carZ - t.z) / d * 2.6f;
+                 if (speed > 4f && hitCooldown <= 0f) { damageCar(speed * 1.2f, true); addWanted(1); }
+                 carVx *= 0.5f; carVz *= 0.5f;
++                if (speed >= TRAFFIC_IMPACT_MIN) {
++                    t.startled = TRAFFIC_STARTLE_TIME;
++                    for (Ped p : peds) {
++                        if (dist2(t.x, t.z, p.x, p.z) < 14f * 14f) {
++                            p.flee = Math.max(p.flee, 1.8f); p.pause = 0f;
++                        }
++                    }
++                }
+             }
+         }
+         for (Ped p : peds) {
+             if (dist2(carX, carZ, p.x, p.z) < 1.6f * 1.6f && speed > 3f && hitCooldown <= 0f) {
+-                p.x += (p.x - carX) * 2.2f; p.z += (p.z - carZ) * 2.2f; p.pause = 1.2f;
++                p.flee = Math.max(p.flee, 1.8f); p.pause = 0f;
++                p.x += (p.x - carX) * 2.2f; p.z += (p.z - carZ) * 2.2f;
+                 damageCar(4f, true); addWanted(1);
+                 showToast("撞到行人！警察来了");
+             }
+@@ -896,15 +949,25 @@
+         final boolean red = trafficLightPhase() == 0;
+         for (Traffic t : traffic) {
+             t.phase += dt;
+-            float sp = t.speed;
++            if (t.startled > 0f) { t.startled -= dt; continue; } // brake / hold
++            float sp = t.baseSpeed > 0.1f ? t.baseSpeed : t.speed;
++            // intersection slowdown
++            float absAlong = t.horizontal ? Math.abs(t.x) : Math.abs(t.z);
++            float absSide = t.horizontal ? Math.abs(t.z) : Math.abs(t.x);
++            if (absAlong < TRAFFIC_INTERSECT_HALF || absSide < TRAFFIC_INTERSECT_HALF * 0.55f)
++                sp *= TRAFFIC_INTERSECT_FACTOR;
+             // red light at central intersection
+             float along = t.horizontal ? t.x : t.z;
+             if (red && Math.abs(along) > 9f && Math.abs(along) < 17f
+                     && (t.dir > 0 ? along < 0 : along > 0)) sp *= 0.12f;
+-            float dAlong = t.horizontal ? focusX - t.x : focusZ - t.z;
+-            float dSide = t.horizontal ? focusZ - t.z : focusX - t.x;
+-            if (Math.abs(dSide) < 3f && dAlong * t.dir > 0f && Math.abs(dAlong) < 12f)
+-                sp *= clamp((Math.abs(dAlong) - 3f) / 9f, 0f, 1f);
++            // player follow / hard stop
++            sp = trafficObstacle(t, sp, focusX, focusZ);
++            // peers
++            for (Traffic o : traffic) {
++                if (o == t) continue;
++                sp = trafficObstacle(t, sp, o.x, o.z);
++                if (sp <= 0.01f) break;
++            }
+             if (t.horizontal) {
+                 t.x += t.dir * sp * dt;
+                 if (t.x > 112f) t.x = -112f;
+@@ -918,20 +981,79 @@
+             }
+             t.wheel += sp * dt / 0.36f;
+         }
+     }
++
++    float trafficObstacle(Traffic t, float sp, float ox, float oz) {
++        float dSide = t.horizontal ? (oz - t.z) : (ox - t.x);
++        float dAlong = t.horizontal ? (ox - t.x) * t.dir : (oz - t.z) * t.dir;
++        if (Math.abs(dSide) > TRAFFIC_LANE_HALF) return sp;
++        if (dAlong <= 0f || dAlong > TRAFFIC_LOOK_AHEAD) return sp;
++        if (dAlong < TRAFFIC_STOP_DIST) return 0f;
++        if (dAlong < TRAFFIC_FOLLOW_DIST)
++            return sp * clamp((dAlong - TRAFFIC_STOP_DIST) / Math.max(0.1f, TRAFFIC_FOLLOW_DIST - TRAFFIC_STOP_DIST), 0f, 1f);
++        return sp;
++    }
+ 
+     void updatePeds(float dt) {
++        final float vx = driving ? carX : playerX;
++        final float vz = driving ? carZ : playerZ;
++        final float vSp = driving ? (float) Math.sqrt(carVx * carVx + carVz * carVz) : 0f;
+         for (Ped p : peds) {
+             if (p.pause > 0f) { p.pause -= dt; continue; }
++            float pdx = p.x - vx, pdz = p.z - vz;
++            float pdist = (float) Math.sqrt(pdx * pdx + pdz * pdz);
++            if (pdist < PED_THREAT_RANGE && pdist > 0.01f) {
++                if (vSp >= PED_FAST_APPROACH && pdist < PED_THREAT_RANGE * 0.85f)
++                    p.flee = Math.max(p.flee, 1.2f);
++                if (pdist < PED_PANIC_RANGE) p.flee = Math.max(p.flee, 0.8f);
++            }
++            float spd = p.baseSpeed > 0.05f ? p.baseSpeed : p.speed;
++            if (p.flee > 0f) { p.flee -= dt; spd *= PED_FLEE_MULT; }
+             float cur = p.vertical ? p.z : p.x;
+             float delta = p.dest - cur;
+             if (Math.abs(delta) < 0.8f) {
+-                p.pause = 1f + pedRandom.nextFloat() * 2.5f;
+-                p.dest = -100f + pedRandom.nextFloat() * 200f;
++                if (p.flee > 0f) {
++                    p.dest = cur + (pedRandom.nextBoolean() ? 16f : -16f);
++                } else {
++                    p.pause = 1f + pedRandom.nextFloat() * 2.5f;
++                    p.crossing = false;
++                    if (pedRandom.nextFloat() < PED_CROSSWALK_CHANCE) {
++                        p.crossing = true;
++                        if (p.vertical) {
++                            p.vertical = false;
++                            p.z = (Math.abs(p.z - PED_CROSSWALK) < Math.abs(p.z + PED_CROSSWALK)) ? PED_CROSSWALK : -PED_CROSSWALK;
++                            p.dest = p.x >= 0f ? -PED_SIDEWALK : PED_SIDEWALK;
++                        } else {
++                            p.vertical = true;
++                            p.x = (Math.abs(p.x - PED_CROSSWALK) < Math.abs(p.x + PED_CROSSWALK)) ? PED_CROSSWALK : -PED_CROSSWALK;
++                            p.dest = p.z >= 0f ? -PED_SIDEWALK : PED_SIDEWALK;
++                        }
++                    } else {
++                        p.dest = -100f + pedRandom.nextFloat() * 200f;
++                    }
++                }
+                 continue;
+             }
+-            float step = Math.signum(delta) * p.speed * dt;
++            float step = Math.signum(delta) * spd * dt;
+             if (p.vertical) { p.z += step; p.yaw = delta > 0 ? 0f : 180f; }
+             else { p.x += step; p.yaw = delta > 0 ? 90f : -90f; }
+-            p.walkPhase += dt * 8f;
++            if (!p.crossing) {
++                if (Math.abs(p.x) < PED_ROAD_HALF && Math.abs(p.z) < PED_ROAD_HALF) {
++                    if (Math.abs(p.x) >= Math.abs(p.z)) p.x = p.x >= 0f ? PED_SIDEWALK : -PED_SIDEWALK;
++                    else p.z = p.z >= 0f ? PED_SIDEWALK : -PED_SIDEWALK;
++                } else if (p.vertical && Math.abs(Math.abs(p.x) - PED_SIDEWALK) > 1.8f)
++                    p.x = p.x >= 0f ? PED_SIDEWALK : -PED_SIDEWALK;
++                else if (!p.vertical && Math.abs(Math.abs(p.z) - PED_SIDEWALK) > 1.8f)
++                    p.z = p.z >= 0f ? PED_SIDEWALK : -PED_SIDEWALK;
++            } else {
++                if (p.vertical && Math.abs(Math.abs(p.z) - PED_SIDEWALK) < 0.9f) {
++                    p.crossing = false; p.z = p.z >= 0f ? PED_SIDEWALK : -PED_SIDEWALK;
++                }
++                if (!p.vertical && Math.abs(Math.abs(p.x) - PED_SIDEWALK) < 0.9f) {
++                    p.crossing = false; p.x = p.x >= 0f ? PED_SIDEWALK : -PED_SIDEWALK;
++                }
++            }
++            p.x = clamp(p.x, -105f, 105f);
++            p.z = clamp(p.z, -105f, 105f);
++            p.walkPhase += dt * (p.flee > 0f ? 12f : 8f);
+         }
+     }
