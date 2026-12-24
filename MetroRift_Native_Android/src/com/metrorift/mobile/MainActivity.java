@@ -1094,23 +1094,23 @@ public class MainActivity extends Activity {
     // ---------- dynamic geometry ----------
     void addCar(FloatList v, float x, float z, float yaw, int bodyColor, boolean playerCar, float wheel) {
         // blob shadow
-        addBoxShade(v, x, 0.06f, z, 2.5f, 0.04f, 4.2f, yaw, 0x000000, 0.35f);
-        addBox(v, x, 0.66f, z, 2.1f, 0.72f, 3.7f, yaw, bodyColor);
+        addBoxShade(v, x + 0.32f, 0.06f, z - 0.25f, 2.8f, 0.04f, 4.4f, yaw, 0x000000, 0.32f);
+        addBoxMaterial(v, x, 0.66f, z, 2.1f, 0.72f, 3.7f, yaw, bodyColor, 1f, 15f);
         float yr = deg2rad(yaw);
         float fx = (float) Math.sin(yr), fz = (float) Math.cos(yr);
         float rx = (float) Math.cos(yr), rz = (float) -Math.sin(yr);
         // layered body: hood, trunk, bumpers, grille, mirrors
-        addBox(v, x + fx * 1.28f, 0.94f, z + fz * 1.28f, 1.9f, 0.30f, 1.05f, yaw, bodyColor);
-        addBox(v, x - fx * 1.36f, 0.98f, z - fz * 1.36f, 1.9f, 0.36f, 0.8f, yaw, bodyColor);
+        addBoxMaterial(v, x + fx * 1.28f, 0.94f, z + fz * 1.28f, 1.9f, 0.30f, 1.05f, yaw, bodyColor, 1f, 15f);
+        addBoxMaterial(v, x - fx * 1.36f, 0.98f, z - fz * 1.36f, 1.9f, 0.36f, 0.8f, yaw, bodyColor, 1f, 15f);
         addBox(v, x + fx * 1.92f, 0.42f, z + fz * 1.92f, 2.15f, 0.34f, 0.22f, yaw, 0x22262C);
         addBox(v, x - fx * 1.92f, 0.42f, z - fz * 1.92f, 2.15f, 0.34f, 0.22f, yaw, 0x22262C);
         addBox(v, x + fx * 1.88f, 0.74f, z + fz * 1.88f, 1.1f, 0.3f, 0.1f, yaw, 0x14181E);
         for (int sx = -1; sx <= 1; sx += 2)
-            addBox(v, x + rx * sx * 1.12f + fx * 0.75f, 1.22f, z + rz * sx * 1.12f + fz * 0.75f,
-                    0.22f, 0.18f, 0.3f, yaw, bodyColor);
+            addBoxMaterial(v, x + rx * sx * 1.12f + fx * 0.75f, 1.22f, z + rz * sx * 1.12f + fz * 0.75f,
+                    0.22f, 0.18f, 0.3f, yaw, bodyColor, 1f, 15f);
         // cabin + glass band + roof
-        addBox(v, x - fx * 0.12f, 1.26f, z - fz * 0.12f, 1.58f, 0.74f, 1.75f, yaw, 0x212F3D);
-        addBox(v, x - fx * 0.12f, 1.66f, z - fz * 0.12f, 1.48f, 0.12f, 1.58f, yaw, bodyColor);
+        addBoxMaterial(v, x - fx * 0.12f, 1.26f, z - fz * 0.12f, 1.58f, 0.74f, 1.75f, yaw, 0x212F3D, 1f, 16f);
+        addBoxMaterial(v, x - fx * 0.12f, 1.66f, z - fz * 0.12f, 1.48f, 0.12f, 1.58f, yaw, bodyColor, 1f, 15f);
         // wheels + hubcaps
         for (int sx = -1; sx <= 1; sx += 2)
             for (int sz = -1; sz <= 1; sz += 2) {
@@ -1340,7 +1340,7 @@ public class MainActivity extends Activity {
     class Renderer implements GLSurfaceView.Renderer {
         int program, aPos, aColor, aMaterial, aUv, uMVP, uView, uFogColor, uLight, uTex, atlasTex;
         int uFogNear, uFogFar, uNightFactor, uDayFactor, uDuskFactor, uNightWeight;
-        int uAsphalt, uSidewalk, uGround, uRoof;
+        int uAsphalt, uSidewalk, uGround, uRoof, uEye;
         final int[] uBuilding = new int[4];
         int staticVbo, dynamicVbo, staticCount, lightVbo, lightPhaseCount;
         int skyProgram, skyVbo, skyPosition, uSkyTop, uSkyHorizon, uSkyNight, uSkyTime;
@@ -1354,17 +1354,17 @@ public class MainActivity extends Activity {
         final String VERT =
             "attribute vec3 aPos; attribute vec4 aColor; attribute float aMaterial; attribute vec2 aUv;\n" +
             "uniform mat4 uMVP; uniform mat4 uView;\n" +
-            "varying vec4 vColor; varying float vDepth; varying float vMaterial; varying float vWorldY; varying vec2 vUv;\n" +
+            "varying vec4 vColor; varying float vDepth; varying float vMaterial; varying float vWorldY; varying vec2 vUv; varying vec3 vWorld;\n" +
             "void main(){ gl_Position = uMVP * vec4(aPos,1.0);\n" +
-            " vColor = aColor; vMaterial = aMaterial; vWorldY = aPos.y; vUv = aUv; vDepth = -(uView * vec4(aPos,1.0)).z; }";
+            " vColor = aColor; vMaterial = aMaterial; vWorldY = aPos.y; vWorld = aPos; vUv = aUv; vDepth = -(uView * vec4(aPos,1.0)).z; }";
         final String FRAG =
-            "precision mediump float;\n" +
-            "varying vec4 vColor; varying float vDepth; varying float vMaterial; varying float vWorldY; varying vec2 vUv;\n" +
+            "#ifdef GL_OES_standard_derivatives\n#extension GL_OES_standard_derivatives : enable\n#endif\nprecision mediump float;\n" +
+            "varying vec4 vColor; varying float vDepth; varying float vMaterial; varying float vWorldY; varying vec2 vUv; varying vec3 vWorld;\n" +
             "uniform sampler2D uTex;\n" +
             "uniform vec3 uFogColor; uniform float uLight; uniform float uFogNear; uniform float uFogFar;\n" +
             "uniform float uNightFactor; uniform float uDayFactor; uniform float uDuskFactor; uniform float uNightWeight;\n" +
             "uniform vec3 uBuilding0; uniform vec3 uBuilding1; uniform vec3 uBuilding2; uniform vec3 uBuilding3;\n" +
-            "uniform vec3 uAsphalt; uniform vec3 uSidewalk; uniform vec3 uGround; uniform vec3 uRoof;\n" +
+            "uniform vec3 uAsphalt; uniform vec3 uSidewalk; uniform vec3 uGround; uniform vec3 uRoof; uniform vec3 uEye;\n" +
             "void main(){ vec3 base = vColor.rgb;\n" +
             " if(vMaterial > 0.5 && vMaterial < 1.5) base = uBuilding0 * vColor.rgb;\n" +
             " else if(vMaterial > 1.5 && vMaterial < 2.5) base = uBuilding1 * vColor.rgb;\n" +
@@ -1385,11 +1385,18 @@ public class MainActivity extends Activity {
             " float v = parity > 0.5 ? 1.06 : 0.94; base = d*v*uDayFactor + s*v*uDuskFactor + vColor.rgb*uNightWeight; }\n" +
             " else if(vMaterial > 9.5 && vMaterial < 10.5) base = vColor.rgb;\n" +
             " else if(vMaterial > 10.5 && vMaterial < 11.5) base = uRoof * vColor.rgb;\n" +
-            " float f = clamp((vDepth - uFogNear) / max(1.0, uFogFar - uFogNear), 0.0, 1.0);\n" +
+            " float f = smoothstep(0.0, 1.0, clamp((vDepth - uFogNear) / max(1.0, uFogFar - uFogNear), 0.0, 1.0));\n" +
+            " vec3 N = vec3(0.0,1.0,0.0); vec3 V = normalize(uEye-vWorld);\n" +
+            "#ifdef GL_OES_standard_derivatives\n" +
+            " N = normalize(cross(dFdx(vWorld), dFdy(vWorld))); if(dot(N,V)<0.0) N=-N;\n" +
+            "#endif\n" +
+            " vec3 L = normalize(vec3(-0.45,0.82,0.35)); float hemi = 0.84 + 0.16*N.y; float sun = max(dot(N,L),0.0);\n" +
             " float lm = (vMaterial > 7.5 && vMaterial < 8.5) ? max(uLight, 1.15) : uLight;\n" +
             " vec3 tex = texture2D(uTex, vUv).rgb;\n" +
             " float texAmt = (vMaterial > 0.5 && vMaterial < 14.5) ? 1.0 : 0.0;\n" +
-            " vec3 lit = base * lm * mix(vec3(1.0), tex * 1.25, texAmt);\n" +
+            " vec3 lit = base * lm * mix(vec3(1.0), tex * 1.25, texAmt) * (hemi + sun*0.18);\n" +
+            " if(vMaterial>14.5 && vMaterial<16.5){ vec3 H=normalize(L+V); float sp=pow(max(dot(N,H),0.0),vMaterial<15.5?48.0:24.0); float strength=vMaterial<15.5?0.48:0.85; lit += vec3(0.85,0.92,1.0)*sp*strength*(1.0-0.35*uNightFactor); }\n" +
+            " lit = mix(lit, lit*vec3(1.03,0.99,0.96), uDuskFactor*0.35); lit = clamp(lit,0.0,1.0);\n" +
             " vec3 c = mix(lit, uFogColor, f); gl_FragColor = vec4(c, vColor.a); }";
         final String SKY_VERT =
             "attribute vec2 aPosition; varying float vHeight; varying vec2 vPos;\n" +
@@ -1444,6 +1451,7 @@ public class MainActivity extends Activity {
             GLUtils.texImage2D(GLES20.GL_TEXTURE_2D, 0, atlas, 0);
             GLES20.glGenerateMipmap(GLES20.GL_TEXTURE_2D);
             atlas.recycle();
+            uEye = GLES20.glGetUniformLocation(program, "uEye");
             uMVP = GLES20.glGetUniformLocation(program, "uMVP");
             uView = GLES20.glGetUniformLocation(program, "uView");
             uFogColor = GLES20.glGetUniformLocation(program, "uFogColor");
@@ -1547,7 +1555,7 @@ public class MainActivity extends Activity {
         }
 
         void applyPalette(float[] w) {
-            uniformColor(uFogColor, blendRgb(0xB0D4F0, 0xD67A56, 0x202244, w));
+            uniformColor(uFogColor, blendRgb(0xB0D4F0, 0xEE804E, 0x24264A, w));
             int[] day = {0x8492A4, 0xB2A898, 0x947A72, 0x5C7086};
             int[] dusk = {0x686076, 0x9A7A68, 0x805852, 0x484862};
             int[] night = {0x4A5878, 0x5E5464, 0x52424E, 0x3A4664};
@@ -1592,6 +1600,7 @@ public class MainActivity extends Activity {
 
             GLES20.glUniformMatrix4fv(uMVP, 1, false, mvp, 0);
             GLES20.glUniformMatrix4fv(uView, 1, false, view, 0);
+            GLES20.glUniform3f(uEye, camX, camY, camZ);
             GLES20.glDisable(GLES20.GL_BLEND);
             GLES20.glDepthMask(true);
             drawBuffer(staticVbo, staticCount);
