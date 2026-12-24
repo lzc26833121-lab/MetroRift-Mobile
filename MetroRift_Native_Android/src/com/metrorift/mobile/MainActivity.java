@@ -1102,7 +1102,7 @@ public class MainActivity extends Activity {
         // layered body: hood, trunk, bumpers, grille, mirrors
         addBoxMaterial(v, x + fx * 1.28f, 0.94f, z + fz * 1.28f, 1.9f, 0.30f, 1.05f, yaw, bodyColor, 1f, 15f);
         addBoxMaterial(v, x - fx * 1.36f, 0.98f, z - fz * 1.36f, 1.9f, 0.36f, 0.8f, yaw, bodyColor, 1f, 15f);
-        addBoxMaterial(v, x + fx * 1.92f, 0.42f, z + fz * 1.92f, 2.15f, 0.34f, 0.22f, yaw, 0x22262C);
+        addBox(v, x + fx * 1.92f, 0.42f, z + fz * 1.92f, 2.15f, 0.34f, 0.22f, yaw, 0x22262C);
         addBox(v, x - fx * 1.92f, 0.42f, z - fz * 1.92f, 2.15f, 0.34f, 0.22f, yaw, 0x22262C);
         addBox(v, x + fx * 1.88f, 0.74f, z + fz * 1.88f, 1.1f, 0.3f, 0.1f, yaw, 0x14181E);
         for (int sx = -1; sx <= 1; sx += 2)
