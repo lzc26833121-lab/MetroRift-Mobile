@@ -20,12 +20,69 @@
                  Building b = new Building();
                  b.x = px; b.z = pz; b.w = w; b.h = h;
                  buildings.add(b);
-@@ -1092,99 +1105,35 @@
-         }
-     }
+@@ -1093,94 +1106,30 @@
  
      // ---------- dynamic geometry ----------
      void addCar(FloatList v, float x, float z, float yaw, int bodyColor, boolean playerCar, float wheel) {
+-        // blob shadow
+-        addBoxShade(v, x, 0.06f, z, 2.5f, 0.04f, 4.2f, yaw, 0x000000, 0.35f);
+-        addBox(v, x, 0.66f, z, 2.1f, 0.72f, 3.7f, yaw, bodyColor);
+-        float yr = deg2rad(yaw);
+-        float fx = (float) Math.sin(yr), fz = (float) Math.cos(yr);
+-        float rx = (float) Math.cos(yr), rz = (float) -Math.sin(yr);
+-        // layered body: hood, trunk, bumpers, grille, mirrors
+-        addBox(v, x + fx * 1.28f, 0.94f, z + fz * 1.28f, 1.9f, 0.30f, 1.05f, yaw, bodyColor);
+-        addBox(v, x - fx * 1.36f, 0.98f, z - fz * 1.36f, 1.9f, 0.36f, 0.8f, yaw, bodyColor);
+-        addBox(v, x + fx * 1.92f, 0.42f, z + fz * 1.92f, 2.15f, 0.34f, 0.22f, yaw, 0x22262C);
+-        addBox(v, x - fx * 1.92f, 0.42f, z - fz * 1.92f, 2.15f, 0.34f, 0.22f, yaw, 0x22262C);
+-        addBox(v, x + fx * 1.88f, 0.74f, z + fz * 1.88f, 1.1f, 0.3f, 0.1f, yaw, 0x14181E);
+-        for (int sx = -1; sx <= 1; sx += 2)
+-            addBox(v, x + rx * sx * 1.12f + fx * 0.75f, 1.22f, z + rz * sx * 1.12f + fz * 0.75f,
+-                    0.22f, 0.18f, 0.3f, yaw, bodyColor);
+-        // cabin + glass band + roof
+-        addBox(v, x - fx * 0.12f, 1.26f, z - fz * 0.12f, 1.58f, 0.74f, 1.75f, yaw, 0x212F3D);
+-        addBox(v, x - fx * 0.12f, 1.66f, z - fz * 0.12f, 1.48f, 0.12f, 1.58f, yaw, bodyColor);
+-        // wheels + hubcaps
+-        for (int sx = -1; sx <= 1; sx += 2)
+-            for (int sz = -1; sz <= 1; sz += 2) {
+-                addBox(v, x + rx * sx * 1.02f + fx * sz * 1.22f, 0.36f,
+-                        z + rz * sx * 1.02f + fz * sz * 1.22f,
+-                        0.28f, 0.72f, 0.72f, yaw, 0x0A0A0A);
+-                addBox(v, x + rx * sx * 1.17f + fx * sz * 1.22f, 0.36f,
+-                        z + rz * sx * 1.17f + fz * sz * 1.22f,
+-                        0.06f, 0.38f, 0.38f, yaw, 0xB8BDC4);
+-                for (int k = 0; k < 2; k++) {
+-                    float a = wheel + k * 3.14159f;
+-                    float oy = (float) Math.sin(a) * 0.24f;
+-                    float of = (float) Math.cos(a) * 0.24f;
+-                    addBox(v, x + rx * sx * 1.21f + fx * (sz * 1.22f + of), 0.36f + oy,
+-                            z + rz * sx * 1.21f + fz * (sz * 1.22f + of),
+-                            0.05f, 0.16f, 0.16f, yaw, 0xE8ECF0);
+-                }
+-            }
+-        // headlights + taillights
+-        for (int sx = -1; sx <= 1; sx += 2) {
+-            addBox(v, x + rx * sx * 0.72f + fx * 1.86f, 0.74f,
+-                    z + rz * sx * 0.72f + fz * 1.86f, 0.46f, 0.26f, 0.08f, yaw, nightLightFactor() > 0.3f ? 0xFFFFFF : 0xFFF2B0);
+-            addBox(v, x + rx * sx * 0.72f - fx * 1.86f, 0.74f,
+-                    z + rz * sx * 0.72f - fz * 1.86f, 0.46f, 0.26f, 0.08f, yaw, nightLightFactor() > 0.3f ? 0xFF2222 : 0xC02020);
+-        }
+-        float nf = nightLightFactor();
+-        if (nf > 0.15f) {
+-            for (int sx = -1; sx <= 1; sx += 2)
+-                addBoxShade(v, x + rx * sx * 0.72f + fx * 5.2f, 0.55f,
+-                        z + rz * sx * 0.72f + fz * 5.2f, 1.1f, 0.5f, 6.2f, yaw, 0xFFE9A8, 0.13f * nf);
+-        }
+-        if (bodyColor == 0xF2F2F2) {
+-            boolean phase = ((int) (time * 4f) % 2) == 0;
+-            addBox(v, x - rx * 0.4f, 1.82f, z - rz * 0.4f, 0.7f, 0.22f, 0.4f, yaw, phase ? 0xFF2222 : 0x661111);
+-            addBox(v, x + rx * 0.4f, 1.82f, z + rz * 0.4f, 0.7f, 0.22f, 0.4f, yaw, phase ? 0x2244FF : 0x111166);
+-            addBox(v, x, 0.98f, z, 2.14f, 0.3f, 3.74f, yaw, 0x1A2A6E);
+-        }
+-        if (playerCar && !driving) {
+-            float bob = (float) Math.sin(time * 3f) * 0.18f;
+-            addBox(v, x, 2.6f + bob, z, 0.5f, 0.5f, 0.5f, time * 90f, 0xFFD23F);
+-        }
 +        final FloatList out = v;
 +        MeshGen.addCar(new MeshGen.Emitter() {
 +            public void box(float cx, float cy, float cz, float sx, float sy, float sz, float yawDeg, int rgb) {
@@ -37,9 +94,33 @@
 +            }
 +        }, x, z, yaw, bodyColor, playerCar, wheel, nightLightFactor(),
 +                bodyColor == 0xF2F2F2, time, playerCar && !driving);
-+    }
-+
-+    void addPerson(FloatList v, float x, float y, float z, float yaw, int shirt, float phase, boolean moving) {
+     }
+ 
+     void addPerson(FloatList v, float x, float y, float z, float yaw, int shirt, float phase, boolean moving) {
+-        addBoxShade(v, x, 0.06f, z, 0.9f, 0.04f, 0.9f, yaw, 0x000000, 0.3f);
+-        float swing = moving ? (float) Math.sin(phase) * 0.28f : 0f;
+-        float yr = deg2rad(yaw);
+-        float fx = (float) Math.sin(yr), fz = (float) Math.cos(yr);
+-        float rx = (float) Math.cos(yr), rz = (float) -Math.sin(yr);
+-        // legs
+-        addBox(v, x - rx * 0.16f + fx * swing, y + 0.42f, z - rz * 0.16f + fz * swing,
+-                0.24f, 0.84f, 0.28f, yaw, 0x2B3550);
+-        addBox(v, x + rx * 0.16f - fx * swing, y + 0.42f, z + rz * 0.16f - fz * swing,
+-                0.24f, 0.84f, 0.28f, yaw, 0x232C44);
+-        // torso
+-        addBox(v, x, y + 1.18f, z, 0.62f, 0.72f, 0.36f, yaw, shirt);
+-        // arms
+-        addBox(v, x - rx * 0.42f - fx * swing, y + 1.14f, z - rz * 0.42f - fz * swing,
+-                0.2f, 0.68f, 0.24f, yaw, shirt);
+-        addBox(v, x + rx * 0.42f + fx * swing, y + 1.14f, z + rz * 0.42f + fz * swing,
+-                0.2f, 0.68f, 0.24f, yaw, shirt);
+-        addBox(v, x - rx * 0.16f + fx * (swing + 0.08f), y + 0.07f, z - rz * 0.16f + fz * (swing + 0.08f),
+-                0.26f, 0.14f, 0.4f, yaw, 0xE8E8E8);
+-        addBox(v, x + rx * 0.16f + fx * (-swing + 0.08f), y + 0.07f, z + rz * 0.16f + fz * (-swing + 0.08f),
+-                0.26f, 0.14f, 0.4f, yaw, 0xE8E8E8);
+-        // head + cap
+-        addBox(v, x, y + 1.78f, z, 0.42f, 0.46f, 0.42f, yaw, 0xE8B98A);
+-        addBox(v, x + fx * 0.05f, y + 2.04f, z + fz * 0.05f, 0.48f, 0.14f, 0.52f, yaw, 0x1C2733);
 +        final FloatList out = v;
 +        MeshGen.addPerson(new MeshGen.Emitter() {
 +            public void box(float cx, float cy, float cz, float sx, float sy, float sz, float yawDeg, int rgb) {
@@ -50,12 +131,6 @@
 +                addBoxShade(out, cx, cy, cz, sx, sy, sz, yawDeg, rgb, alpha);
 +            }
 +        }, x, y, z, yaw, shirt, phase, moving);
-+    }
-+
-+    /* REMOVED_INLINE_BODIES: original addCar/addPerson box lists moved to MeshGen.java
-+     * Apply this patch with a three-way merge if context fails: replace entire addCar and
-+     * addPerson methods with the MeshGen wrappers above (through the closing brace before
-+     * buildTrafficLights).
-+     */
-+
+     }
+ 
      void buildTrafficLights(FloatList v, int phase) {
