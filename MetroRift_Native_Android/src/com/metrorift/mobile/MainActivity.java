@@ -1106,11 +1106,11 @@ public class MainActivity extends Activity {
         addBox(v, x - fx * 1.92f, 0.42f, z - fz * 1.92f, 2.15f, 0.34f, 0.22f, yaw, 0x22262C);
         addBox(v, x + fx * 1.88f, 0.74f, z + fz * 1.88f, 1.1f, 0.3f, 0.1f, yaw, 0x14181E);
         for (int sx = -1; sx <= 1; sx += 2)
-            addBox(v, x + rx * sx * 1.12f + fx * 0.75f, 1.22f, z + rz * sx * 1.12f + fz * 0.75f,
+            addBoxMaterial(v, x + rx * sx * 1.12f + fx * 0.75f, 1.22f, z + rz * sx * 1.12f + fz * 0.75f,
                     0.22f, 0.18f, 0.3f, yaw, bodyColor, 1f, 15f);
         // cabin + glass band + roof
-        addBoxMaterial(v, x - fx * 0.12f, 1.26f, z - fz * 0.12f, 1.58f, 0.74f, 1.75f, yaw, 0x212F3D);
-        addBox(v, x - fx * 0.12f, 1.66f, z - fz * 0.12f, 1.48f, 0.12f, 1.58f, yaw, bodyColor, 1f, 15f);
+        addBoxMaterial(v, x - fx * 0.12f, 1.26f, z - fz * 0.12f, 1.58f, 0.74f, 1.75f, yaw, 0x212F3D, 1f, 16f);
+        addBoxMaterial(v, x - fx * 0.12f, 1.66f, z - fz * 0.12f, 1.48f, 0.12f, 1.58f, yaw, bodyColor, 1f, 15f);
         // wheels + hubcaps
         for (int sx = -1; sx <= 1; sx += 2)
             for (int sz = -1; sz <= 1; sz += 2) {
