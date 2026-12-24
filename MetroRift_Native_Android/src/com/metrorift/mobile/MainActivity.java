@@ -1359,7 +1359,7 @@ public class MainActivity extends Activity {
             " vColor = aColor; vMaterial = aMaterial; vWorldY = aPos.y; vWorld = aPos; vUv = aUv; vDepth = -(uView * vec4(aPos,1.0)).z; }";
         final String FRAG =
             "#ifdef GL_OES_standard_derivatives\n#extension GL_OES_standard_derivatives : enable\n#endif\nprecision mediump float;\n" +
-            "varying vec4 vColor; varying float vDepth; varying float vMaterial; varying float vWorldY; varying vec2 vUv;\n" +
+            "varying vec4 vColor; varying float vDepth; varying float vMaterial; varying float vWorldY; varying vec2 vUv; varying vec3 vWorld;\n" +
             "uniform sampler2D uTex;\n" +
             "uniform vec3 uFogColor; uniform float uLight; uniform float uFogNear; uniform float uFogFar;\n" +
             "uniform float uNightFactor; uniform float uDayFactor; uniform float uDuskFactor; uniform float uNightWeight;\n" +
