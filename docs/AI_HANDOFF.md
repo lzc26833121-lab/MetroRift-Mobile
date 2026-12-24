@@ -352,3 +352,10 @@ If a tool-size limit forced a short file in an intermediate commit, treat `main`
 - 后：交通灯三种相位预建到独立 STATIC VBO，按原先后顺序插入绘制；动态 FloatList 复用；交通焦点/相位提到循环外；行人复用 Random。动态 VBO 理论每帧减少 12×36×40=17,280 字节（灯顶点），不含 glow；一次性新增灯缓存 51,840 字节。原动态上传仍每帧执行，其他移动/动画实体仍重建；不是全量 dirty tracking。draw call 增加最多 2 次（原动态一次，拆成前/灯/后最多三次）。数值为源码推算，未实测。
 - 没测：Android 编译/APK、GLES 真机、FPS/帧时间/GC、视觉及昼夜切换、上下文重建。未改其余动态实体的增量缓存、VBO subdata/环形缓冲。
 - 风险：额外 draw call 可能抵消上传收益；灯相位切换、透明深度顺序需真机核对；缓存占用 GPU 内存；Random 序列变化；原有固定直接缓冲容量风险仍在。建议真机对比同场景 CPU/GPU/帧时间后再合并。
+
+## 2026-12-24 · ChatGPT · gfx/shader-lighting
+- 基线 main bd159097；仅改原生 MainActivity 渲染与本交接，未合并。
+- 方向光固定方向 + 半球近似，支持 OES derivatives 面法线；无扩展回退上法线（侧面光照/高光不准确）。未引入法线顶点布局。
+- 阴影选车底偏移投影面片：复用原有 blob shadow 并调整偏移/尺寸/透明度；不使用 shadow map，避免 GLES2 FBO、额外绘制和深度纹理兼容成本。不是完整建筑/车辆投影。
+- 雾改平滑插值并统一天空地平线颜色；暮色轻微暖调，车漆/玻璃材质 15/16 添加不同 Blinn 高光，保留原顶点布局和白色 atlas fallback。玻璃不是透明折射。
+- 未执行 Android 编译、GLSL 驱动编译、APK 或真机性能/视觉测试；需验收日/暮/夜、无 derivatives 设备、车身/玻璃、雾地平线、透明叠层和 FPS。着色器仍 mediump，旧设备 varying 精度/性能需实测。与组长画质包可能冲突，合并前复核。
