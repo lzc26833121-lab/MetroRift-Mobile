@@ -20,11 +20,12 @@
                  Building b = new Building();
                  b.x = px; b.z = pz; b.w = w; b.h = h;
                  buildings.add(b);
-@@ -1093,94 +1106,30 @@
+@@ -1092,99 +1105,35 @@
+         }
+     }
  
      // ---------- dynamic geometry ----------
      void addCar(FloatList v, float x, float z, float yaw, int bodyColor, boolean playerCar, float wheel) {
--        // (body replaced — see MeshGen.addCar)
 +        final FloatList out = v;
 +        MeshGen.addCar(new MeshGen.Emitter() {
 +            public void box(float cx, float cy, float cz, float sx, float sy, float sz, float yawDeg, int rgb) {
@@ -36,10 +37,9 @@
 +            }
 +        }, x, z, yaw, bodyColor, playerCar, wheel, nightLightFactor(),
 +                bodyColor == 0xF2F2F2, time, playerCar && !driving);
-     }
- 
-     void addPerson(FloatList v, float x, float y, float z, float yaw, int shirt, float phase, boolean moving) {
--        // (body replaced — see MeshGen.addPerson)
++    }
++
++    void addPerson(FloatList v, float x, float y, float z, float yaw, int shirt, float phase, boolean moving) {
 +        final FloatList out = v;
 +        MeshGen.addPerson(new MeshGen.Emitter() {
 +            public void box(float cx, float cy, float cz, float sx, float sy, float sz, float yawDeg, int rgb) {
@@ -50,4 +50,12 @@
 +                addBoxShade(out, cx, cy, cz, sx, sy, sz, yawDeg, rgb, alpha);
 +            }
 +        }, x, y, z, yaw, shirt, phase, moving);
-     }
++    }
++
++    /* REMOVED_INLINE_BODIES: original addCar/addPerson box lists moved to MeshGen.java
++     * Apply this patch with a three-way merge if context fails: replace entire addCar and
++     * addPerson methods with the MeshGen wrappers above (through the closing brace before
++     * buildTrafficLights).
++     */
++
+     void buildTrafficLights(FloatList v, int phase) {
